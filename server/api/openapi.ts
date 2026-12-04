@@ -1,3 +1,20 @@
+const carThemes = ['imoveis', 'app', 'reserva-legal', 'vegetacao-nativa'];
+const carSelectionBody = {
+  required: true,
+  content: {'application/json': {schema: {
+    type: 'object',
+    required: ['snapshot', 'theme', 'area'],
+    properties: {
+      snapshot: {type: 'string'},
+      theme: {type: 'string', enum: carThemes},
+      area: {type: 'object', description: 'GeoJSON Polygon com um anel fechado e até 300 posições em EPSG:4326'},
+      relation: {type: 'string', enum: ['intersects', 'inside'], default: 'intersects'},
+      clip: {type: 'boolean', default: false},
+      after: {type: 'string', description: 'Cursor retornado pela página anterior'},
+    },
+  }}},
+};
+
 export const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
@@ -20,6 +37,27 @@ export const OPENAPI_SPEC = {
     {name: 'Conhecimento e Narrativas', description: 'Biblioteca regulatória Saber e storytelling'},
   ],
   paths: {
+    '/car/catalog': {get: {summary: 'Edições oficiais e cobertura do CAR por UF e tema', responses: {'200': {description: 'Catálogo de edições'}, '503': {description: 'Base do CAR indisponível'}}}},
+    '/car/compare': {get: {
+      summary: 'Contagens de feições declaradas por UF e edição',
+      parameters: [
+        {name: 'theme', in: 'query', required: true, schema: {type: 'string', enum: carThemes}},
+        {name: 'uf', in: 'query', required: true, schema: {type: 'string', pattern: '^[A-Z]{2}$'}},
+        {name: 'otherUf', in: 'query', schema: {type: 'string', pattern: '^[A-Z]{2}$'}},
+      ],
+      responses: {'200': {description: 'Série de contagens por edição e UF'}},
+    }},
+    '/car/tiles/{snapshot}/{layer}/{z}/{x}/{y}.mvt': {get: {
+      summary: 'Tile vetorial de uma edição do CAR',
+      parameters: [
+        {name: 'snapshot', in: 'path', required: true, schema: {type: 'string'}},
+        {name: 'layer', in: 'path', required: true, schema: {type: 'string', enum: [...carThemes, 'densidade']}},
+        ...['z', 'x', 'y'].map((name) => ({name, in: 'path', required: true, schema: {type: 'integer', minimum: 0}})),
+      ],
+      responses: {'200': {description: 'Tile binário MVT'}, '204': {description: 'Tema indisponível neste zoom'}},
+    }},
+    '/car/query': {post: {summary: 'Consulta espacial paginada do CAR', requestBody: carSelectionBody, responses: {'200': {description: 'Página de registros e cursor'}, '422': {description: 'Geometria inválida'}}}},
+    '/car/export': {post: {summary: 'Exportação GeoJSON da seleção espacial do CAR', requestBody: carSelectionBody, responses: {'200': {description: 'Feições da seleção em GeoJSON'}, '422': {description: 'Geometria inválida ou seleção acima do limite síncrono'}}}},
     '/health': {get: {tags: ['Operação'], summary: 'Verificação de saúde da API', responses: {'200': {description: 'Serviço ativo'}}}},
     '/readiness': {get: {tags: ['Operação'], summary: 'Prontidão do núcleo e snapshots oficiais', responses: {'200': {description: 'Pronto para atendimento'}}}},
     '/sources': {get: {tags: ['Fontes e Catálogo'], summary: 'Registro estruturado de conectores e estado de verificação', responses: {'200': {description: 'Lista de conectores'}}}},

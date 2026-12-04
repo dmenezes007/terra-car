@@ -19,6 +19,8 @@ import {usePreferences} from '../../hooks/usePreferences';
 import {formatHa, formatNumberPtBr, formatPercent} from '../../lib/format';
 import {api} from '../../services/apiClient';
 
+import {CarAtlasPanel} from './CarAtlasPanel';
+
 type ChoroplethMetric =
   | 'taxaOcupacaoAgroPct'
   | 'estabelecimentosAgro2017'
@@ -485,9 +487,10 @@ export function AtlasPage() {
       </button>
 
       {/* Left Control & Layer Panel */}
-      {panelOpen && (
+      {(
         <aside
           aria-label="Controles do Atlas"
+          hidden={!panelOpen}
           className="absolute top-14 left-3 z-20 w-[calc(100vw-1.5rem)] max-w-xs max-h-[calc(100%-5.5rem)] overflow-y-auto bg-[var(--surface)] border border-[var(--border-strong)] p-4 space-y-4"
         >
           <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
@@ -504,6 +507,8 @@ export function AtlasPage() {
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          <CarAtlasPanel map={mapReady ? mapRef.current : null} stopMeasurement={() => setMeasureMode('off')} />
 
           {/* Quick Spatial Navigation */}
           <div>

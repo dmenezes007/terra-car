@@ -9,3 +9,4 @@ coverage/
 .vercel/
 .aistudio/
 public/assets/aistudio/
+.car-staging/

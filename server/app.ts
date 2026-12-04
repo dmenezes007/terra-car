@@ -1,5 +1,6 @@
 import compression from 'compression';
 import express from 'express';
+import {carRouter} from './api/car.ts';
 import {apiRouter} from './api/routes.ts';
 import {observability} from './observability/logger.ts';
 import {
@@ -22,6 +23,7 @@ export function createApp() {
 
   // Terra CAR API v1
   app.use('/api/v1', apiRateLimiter(240, 60_000), apiRouter);
+  app.use('/api/v1/car', carRouter);
 
   // Structured 404 for unknown API paths
   app.use('/api', (_req, res) => {

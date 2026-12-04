@@ -14,7 +14,7 @@ Plataforma Aberta de Inteligência Territorial e Democratização dos Dados do C
 A solução adota separação explícita entre duas modalidades:
 
 1. **Modalidade Protótipo Funcional (ativa nesta instância):** Backend Node.js/Express + TypeScript + dados oficiais verificados do IBGE (27 UFs e 92 municípios do território-piloto Estado do Rio de Janeiro) + cálculo geodésico elipsoidal WGS84 (`@turf/turf`) + cache em memória com ETag + API REST OpenAPI 3.1 + PWA instalável + importação manual legítima de arquivos GeoJSON do SICAR.
-2. **Modalidade Produção Escalável (preparada em `infra/`):** Configurações prontas para implantação independente com PostgreSQL + PostGIS, servidor de vector tiles Martin, cache Valkey e Docker Compose (não provisionados automaticamente no ambiente de protótipo).
+2. **Atlas geoespacial do CAR:** Com PostgreSQL/PostGIS configurado e edições oficiais ingeridas, disponibiliza tiles vetoriais, camadas declaradas, concentração de cadastros, comparações e seleção espacial. O Docker Compose oferece uma implantação independente. [Configuração e ingestão](docs/CAR.md).
 
 ## Módulos da Plataforma
 
@@ -66,3 +66,4 @@ Consulte `docs/ARCHITECTURE.md` para detalhes de arquitetura, segurança, privac
 ## Licença
 
 Código original candidato à licença **Apache 2.0**. Bases oficiais permanecem sob suas licenças originais (Dados Abertos Gov.br / IBGE, ODbL/OpenStreetMap, CC BY-SA 4.0).
+
