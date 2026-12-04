@@ -6,6 +6,9 @@ CREATE TABLE IF NOT EXISTS car_snapshot (
   published_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE car_snapshot ALTER COLUMN published_at DROP NOT NULL;
+ALTER TABLE car_snapshot ADD COLUMN IF NOT EXISTS manifest_hash text;
+
 CREATE TABLE IF NOT EXISTS car_coverage (
   snapshot text REFERENCES car_snapshot(id),
   uf text CHECK (uf ~ '^[A-Z]{2}$'),

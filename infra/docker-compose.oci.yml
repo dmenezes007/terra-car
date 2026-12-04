@@ -1,0 +1,51 @@
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://terracar:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}@postgis:5432/terracar
+      APP_URL: https://${APP_DOMAIN:?defina APP_DOMAIN}
+    depends_on:
+      postgis:
+        condition: service_healthy
+
+  postgis:
+    build:
+      context: .
+      dockerfile: Dockerfile.postgis
+    restart: unless-stopped
+    shm_size: 256mb
+    environment:
+      POSTGRES_DB: terracar
+      POSTGRES_USER: terracar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+      - ./car-schema.sql:/docker-entrypoint-initdb.d/10-car-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "terracar", "-d", "terracar"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?defina APP_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  postgis_data:
+  caddy_data:
+  caddy_config:

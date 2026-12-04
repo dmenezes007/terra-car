@@ -56,6 +56,7 @@ carRouter.get('/catalog', route(async (db, _req, res) => {
       'uf',c.uf,'theme',c.theme,'count',c.feature_count,'source',c.source_url,'bounds',c.bounds
     ) ORDER BY c.uf,c.theme) AS coverage
     FROM car_snapshot s JOIN car_coverage c ON s.id=c.snapshot
+    WHERE s.published_at IS NOT NULL
     GROUP BY s.id ORDER BY s.reference_date DESC,s.id DESC
   `);
   res.json({snapshots: rows});
@@ -70,7 +71,7 @@ carRouter.get('/compare', route(async (db, req, res) => {
   const {rows} = await db.query(`
     SELECT c.snapshot,s.reference_date::text AS date,c.uf,c.feature_count AS count
     FROM car_coverage c JOIN car_snapshot s ON s.id=c.snapshot
-    WHERE c.theme=$1 AND c.uf=ANY($2::text[])
+    WHERE s.published_at IS NOT NULL AND c.theme=$1 AND c.uf=ANY($2::text[])
     ORDER BY s.reference_date,s.id,c.uf
   `, [query.theme, [query.uf, query.otherUf ?? query.uf]]);
   res.json({items: rows});
@@ -85,6 +86,8 @@ carRouter.get('/tiles/:snapshot/:layer/:z/:x/:y.mvt', route(async (db, req, res)
     y: z.coerce.number().int().nonnegative(),
   }).parse(req.params);
   if (tile.x >= 2 ** tile.z || tile.y >= 2 ** tile.z) return res.sendStatus(400);
+  const published = await db.query('SELECT 1 FROM car_snapshot WHERE id=$1 AND published_at IS NOT NULL', [tile.snapshot]);
+  if (!published.rowCount) return res.sendStatus(404);
   const density = tile.layer === 'densidade';
   if (!density && tile.z < 8) return res.status(204).end();
 
@@ -134,7 +137,8 @@ carRouter.post(['/query', '/export'], route(async (db, req, res) => {
   const geometry = JSON.stringify(input.area);
   const {rows: [shape]} = await db.query(
     `SELECT ST_IsValid(g) AND ST_Area(g)>0 AS valid,
-      EXISTS (SELECT 1 FROM car_coverage WHERE snapshot=$2 AND theme=$3) AS available
+      EXISTS (SELECT 1 FROM car_coverage c JOIN car_snapshot s ON c.snapshot=s.id
+        WHERE c.snapshot=$2 AND c.theme=$3 AND s.published_at IS NOT NULL) AS available
       FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1),4326) AS g) a`,
     [geometry, input.snapshot, input.theme],
   );

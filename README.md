@@ -67,3 +67,4 @@ Consulte `docs/ARCHITECTURE.md` para detalhes de arquitetura, segurança, privac
 
 Código original candidato à licença **Apache 2.0**. Bases oficiais permanecem sob suas licenças originais (Dados Abertos Gov.br / IBGE, ODbL/OpenStreetMap, CC BY-SA 4.0).
 
+Para implantação Arm64 na Oracle Cloud, consulte [Oracle Always Free](docs/ORACLE.md).

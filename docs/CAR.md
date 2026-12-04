@@ -34,11 +34,11 @@ O Atlas usa o PostGIS para a base pública declarada do CAR quando `DATABASE_URL
    node --env-file=.env scripts/import-car.mts /caminho/manifesto.json
    ```
 
-A ingestão publica a edição em uma transação e rejeita IDs já publicados. Uma edição vazia para um tema informa zero registros. Um par UF/tema ausente do manifesto indica ausência de cobertura publicada. Para corrigir ou atualizar uma edição, use um novo ID. As edições anteriores permanecem disponíveis para comparação.
+A ingestão grava cada par UF/tema em uma transação e só publica a edição depois de completar o manifesto e gerar a densidade. A mesma execução pode ser retomada com o mesmo manifesto. IDs já publicados são rejeitados. Uma edição vazia para um tema informa zero registros. Um par UF/tema ausente do manifesto indica ausência de cobertura publicada. Para corrigir ou atualizar uma edição, use um novo ID. As edições anteriores permanecem disponíveis para comparação.
 
 ### Coletar perímetros pelo WFS oficial
 
-O coletor usa o serviço WFS do SICAR, solicita somente a geometria e os campos públicos selecionados e confere a contagem antes de gerar o manifesto. Use uma pasta nova por coleta. Sem a lista de UFs, o coletor percorre as 27 camadas de perímetros.
+O coletor usa o serviço WFS do SICAR, solicita somente a geometria e os campos públicos selecionados e confere a contagem antes de gerar o manifesto. Use uma pasta por coleta. Para retomar, execute novamente com as mesmas UFs na mesma pasta. Sem a lista de UFs, o coletor percorre as 27 camadas de perímetros.
 
 ```sh
 node scripts/download-sicar-wfs.mts .car-staging/coleta-df DF
