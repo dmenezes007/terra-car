@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Terra CAR">
+  <rect width="512" height="512" rx="64" fill="#004D32"/>
+  <g transform="translate(256, 256)">
+    <!-- Lower soil stratum -->
+    <polygon points="0,126 -148,54 0,-18 148,54" fill="#E7D3B2" opacity="0.28"/>
+    <polygon points="0,126 -148,54 0,-18 148,54" fill="none" stroke="#E7D3B2" stroke-width="6"/>
+    <!-- Middle hydrology & vegetation stratum -->
+    <polygon points="0,78 -148,6 0,-66 148,6" fill="#00A83B" opacity="0.45"/>
+    <polygon points="0,78 -148,6 0,-66 148,6" fill="none" stroke="#299FC8" stroke-width="6"/>
+    <!-- Upper cadastre lime stratum -->
+    <polygon points="0,24 -148,-48 0,-120 148,-48" fill="#C5F64A"/>
+    <!-- Geodesic grid lines on upper plane -->
+    <line x1="-74" y1="-84" x2="74" y2="-12" stroke="#004D32" stroke-width="5"/>
+    <line x1="74" y1="-84" x2="-74" y2="-12" stroke="#004D32" stroke-width="5"/>
+    <circle cx="0" cy="-48" r="14" fill="#004D32"/>
+  </g>
+</svg>

@@ -1,0 +1,145 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Terra CAR Brand Palette */
+  --terra-lima: #C5F64A;
+  --terra-vegetacao: #00A83B;
+  --terra-floresta: #004D32;
+  --terra-semente: #DFE9D4;
+  --terra-papel: #F6F6F0;
+  --terra-carbono: #171A17;
+  --terra-sol: #FFB43B;
+  --terra-agua: #299FC8;
+  --terra-solo: #E7D3B2;
+  --terra-branco: #FFFFFF;
+
+  /* Semantic Tokens — Light Default */
+  --bg: #F6F6F0;
+  --surface: #FFFFFF;
+  --surface-subtle: #EDF1E7;
+  --surface-strong: #004D32;
+  --text-primary: #171A17;
+  --text-secondary: #4A524B;
+  --text-muted: #667067;
+  --border: #D4DACF;
+  --border-strong: #171A17;
+  --accent: #004D32;
+  --accent-lima: #C5F64A;
+  --interactive: #00A83B;
+  --focus-ring: #004D32;
+
+  /* Semantic Status (always paired with explicit text labels) */
+  --status-official: #004D32;
+  --status-derived: #1D6E8F;
+  --status-warning: #9A5B00;
+  --status-unavailable: #667067;
+  --status-demo: #8A4B08;
+  --status-error: #B42318;
+}
+
+.dark {
+  --bg: #0F120F;
+  --surface: #171C17;
+  --surface-subtle: #1F261F;
+  --surface-strong: #004D32;
+  --text-primary: #F2F4EE;
+  --text-secondary: #B4BEB4;
+  --text-muted: #8B968B;
+  --border: #2A332A;
+  --border-strong: #C5F64A;
+  --accent: #C5F64A;
+  --accent-lima: #C5F64A;
+  --interactive: #00C445;
+  --focus-ring: #C5F64A;
+
+  --status-official: #7CE39E;
+  --status-derived: #6BC5E8;
+  --status-warning: #FFB43B;
+  --status-unavailable: #9BA59B;
+  --status-demo: #FFB43B;
+  --status-error: #F97066;
+}
+
+@layer base {
+  html {
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg);
+    color: var(--text-primary);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Space Grotesk', 'Manrope', sans-serif;
+    text-wrap: balance;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.display-hero {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(2.5rem, 6.2vw, 5.75rem);
+  line-height: 0.96;
+  letter-spacing: -0.035em;
+  font-weight: 700;
+}
+
+.display-section {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe area padding utility for mobile PWAs */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Reduced motion enforcement */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* MapLibre popup styling matching Swiss editorial system */
+.maplibregl-popup-content {
+  background: var(--surface) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 2px !important;
+  padding: 12px 14px !important;
+  box-shadow: none !important;
+  font-family: 'Manrope', sans-serif !important;
+}
+.maplibregl-popup-tip {
+  border-top-color: var(--border-strong) !important;
+}
+.maplibregl-ctrl-attrib {
+  font-size: 10px !important;
+}

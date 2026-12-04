@@ -1,0 +1,47 @@
+# Terra CAR — Modalidade Produção Escalável (Referência para implantação independente)
+# Nota: Este arquivo configura a pilha geoespacial completa (PostGIS + Martin + Valkey)
+# e não é executado automaticamente dentro do ambiente de protótipo do Google AI Studio.
+
+services:
+  terra-car-app:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://terracar:${POSTGRES_PASSWORD:-change_me}@postgis:5432/terracar
+      REDIS_URL: redis://valkey:6379
+      TILE_SERVER_URL: http://martin:3000
+    depends_on:
+      - postgis
+      - valkey
+
+  postgis:
+    image: postgis/postgis:16-3.4-alpine
+    environment:
+      POSTGRES_DB: terracar
+      POSTGRES_USER: terracar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+
+  martin:
+    image: ghcr.io/maplibre/martin:v0.14.2
+    environment:
+      DATABASE_URL: postgres://terracar:${POSTGRES_PASSWORD:-change_me}@postgis:5432/terracar
+    ports:
+      - "3001:3000"
+    depends_on:
+      - postgis
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    volumes:
+      - valkey_data:/data
+
+volumes:
+  postgis_data:
+  valkey_data:

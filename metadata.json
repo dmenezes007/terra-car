@@ -1,0 +1,6 @@
+{
+  "name": "Terra CAR",
+  "description": "Plataforma Aberta de Inteligência Territorial e Democratização dos Dados do Cadastro Ambiental Rural — InovaCAR.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

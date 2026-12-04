@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/terra.ts": { "includeFiles": "data/official/**" }
+  },
+  "routes": [
+    { "src": "/api(?:/.*)?", "dest": "/api/terra" },
+    { "handle": "filesystem" },
+    { "src": "/.*", "dest": "/index.html", "methods": ["GET", "HEAD"] }
+  ]
+}

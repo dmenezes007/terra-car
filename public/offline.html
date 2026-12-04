@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offline — Terra CAR</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: #F6F6F0;
+        color: #171A17;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      main {
+        max-width: 520px;
+        border: 1px solid #171A17;
+        background: #FFFFFF;
+        padding: 32px;
+      }
+      .kicker {
+        font-family: ui-monospace, monospace;
+        font-size: 12px;
+        color: #004D32;
+        letter-spacing: 0.08em;
+        margin-bottom: 12px;
+      }
+      h1 {
+        font-size: 28px;
+        line-height: 1.15;
+        margin: 0 0 12px;
+      }
+      p {
+        font-size: 15px;
+        line-height: 1.6;
+        color: #4A524B;
+        margin: 0 0 24px;
+      }
+      button {
+        background: #004D32;
+        color: #C5F64A;
+        border: none;
+        padding: 12px 20px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="kicker">TERRA CAR · MODO OFFLINE</div>
+      <h1>Sem conexão com a rede no momento.</h1>
+      <p>
+        Os dados públicos previamente consultados e as páginas já visitadas permanecem disponíveis no
+        cache local. Assim que a conectividade retornar, novas consultas às APIs oficiais serão retomadas.
+      </p>
+      <button type="button" onclick="window.location.reload()">Tentar reconectar</button>
+    </main>
+  </body>
+</html>
