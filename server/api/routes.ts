@@ -164,11 +164,17 @@ export function createApiRouter(): Router {
     });
   });
 
+  // Cached releases of the PWA still consume items and summary on first navigation.
   router.get('/sources', (req, res) => {
     sendCached(req, res, 'sources:all', () => ({
       total: SOURCE_REGISTRY.length,
       verifiedAt: VERIFICATION_DATE,
       sources: SOURCE_REGISTRY,
+      items: SOURCE_REGISTRY.map(s => ({...s, format: s.dataFormat})),
+      summary: {
+        total: SOURCE_REGISTRY.length,
+        verifiedAndFunctional: SOURCE_REGISTRY.filter(s => s.status === 'Verificada e funcional').length,
+      },
     }));
   });
 
@@ -181,6 +187,7 @@ export function createApiRouter(): Router {
     sendCached(req, res, 'datasets:all', () => ({
       total: territorialRepository.datasets.length,
       datasets: territorialRepository.datasets,
+      items: territorialRepository.datasets.map(d => ({...d, attributes:d.dictionary})),
     }));
   });
 
@@ -194,7 +201,7 @@ export function createApiRouter(): Router {
   });
 
   router.get('/territories', (req, res) => {
-    const level = String(req.query.level || 'all');
+    const level = String(req.query.level || req.query.nivel || 'all');
     const search = String(req.query.search || '').toLowerCase().trim();
     const key = `territories:${level}:${search}`;
 
@@ -218,6 +225,10 @@ export function createApiRouter(): Router {
         total: items.length,
         pilotState: { ibgeCode: '33', uf: 'RJ', name: 'Rio de Janeiro', municipalitiesCount: 92 },
         territories: items,
+        items: items.map(t => ({
+          id:t.id, codigoIbge:t.ibgeCode, nome:t.name, nivel:t.level, ufSigla:t.uf,
+          areaTerritorialHa:t.areaHa, biomaPredominante:t.biomePrimary,
+        })),
       };
     });
   });
@@ -241,7 +252,7 @@ export function createApiRouter(): Router {
       const items = category
         ? territorialRepository.indicators.filter((i) => i.category === category)
         : territorialRepository.indicators;
-      return { total: items.length, indicators: items };
+      return { total: items.length, indicators: items, items };
     });
   });
 
@@ -531,6 +542,7 @@ export function createApiRouter(): Router {
     sendCached(req, res, 'narratives:all', () => ({
       total: EDITORIAL_NARRATIVES.length,
       narratives: EDITORIAL_NARRATIVES,
+      items: EDITORIAL_NARRATIVES.map(n => ({...n, id:n.slug})),
     }));
   });
 

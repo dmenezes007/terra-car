@@ -78,7 +78,9 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
     queryFn: async () => {
       const params = new URLSearchParams({theme: target, uf});
       if (otherUf) params.set('otherUf', otherUf);
-      return (await request('/compare?' + params)).json() as Promise<{items: Comparison[]}>;
+      const data = await (await request('/compare?' + params)).json();
+      if (!Array.isArray(data?.items)) throw new Error('Resposta de comparação inválida. Tente novamente.');
+      return data as {items: Comparison[]};
     },
   });
 
@@ -213,7 +215,9 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
         download.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       } else {
-        setResult(await response.json() as Result);
+        const data = await response.json();
+        if (!Array.isArray(data?.items)) throw new Error('Resposta de consulta inválida. Tente novamente.');
+        setResult(data as Result);
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'A operação falhou.');

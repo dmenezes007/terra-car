@@ -48,6 +48,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          importScripts: ['/migrate-catalog-v2.js'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
@@ -57,7 +60,7 @@ export default defineConfig(() => {
               urlPattern: /\/api\/v1\/(sources|datasets|territories|indicators|narratives|knowledge|metadata)/i,
               handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'terracar-public-api-v1',
+                cacheName: 'terracar-public-api-v2',
                 expiration: {
                   maxEntries: 60,
                   maxAgeSeconds: 60 * 60 * 6,

@@ -195,3 +195,21 @@ it('cobre 27 UFs e distingue temas ausentes de recortes vazios', async () => {
   expect((await fetch(url+'/features?uf=ZZ&bbox=-47.9,-16,-47.8,-15.9')).status).toBe(400);
   expect((await fetch(url+'/features?uf=DF&theme=app&live=1&bbox=-47.9,-16,-47.8,-15.9')).status).toBe(404);
 });
+
+it('mantém as listas e os campos consumidos pela página inicial anterior da PWA', async () => {
+  for (const [route, key] of [
+    ['narratives','narratives'], ['indicators?scope=RJ','indicators'],
+    ['territories?nivel=municipio','territories'], ['sources','sources'], ['datasets','datasets'],
+  ]) {
+    const response = await fetch(baseUrl + '/api/v1/' + route);
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(Array.isArray(data.items)).toBe(true);
+    expect(data.items.length).toBeGreaterThan(0);
+    expect(data.items.length).toBe(data[key].length);
+    if (key === 'sources') expect(data.summary.total).toBe(data.items.length);
+    if (key === 'territories') expect(data.items[0].nivel).toBe('municipio');
+    if (key === 'narratives') expect(Array.isArray(data.items[0].chapters)).toBe(true);
+    if (key === 'datasets') expect(Array.isArray(data.items[0].attributes)).toBe(true);
+  }
+});
