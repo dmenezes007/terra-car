@@ -1,53 +1,44 @@
-# Arquitetura, Segurança, Acessibilidade e Sustentabilidade — Terra CAR
+# Arquitetura do Sistema — Terra CAR (Modo A e Modo B)
 
-## 1. Fluxo do Núcleo
+## 1. Princípios Arquiteturais
 
-```
-Fontes Oficiais (IBGE / INPE / SICAR Importação / Conecta futuro)
-   ↓
-Conectores com Allowlist SSRF e Registro de Estado (/api/v1/sources)
-   ↓
-Validação (Zod) → Normalização (Código IBGE 7 dígitos, EPSG:4326, Turf.js WGS84)
-   ↓
-Repositório Versionado / Snapshots Oficiais (+ PostGIS em Produção)
-   ↓
-Cache TTL + ETag + Compressão HTTP
-   ↓
-API REST Versionada (/api/v1/* — OpenAPI 3.1.0)
-   ↓
-Frontend PWA Mobile-First + Desktop-Ready (React 19 + MapLibre + ECharts)
-```
+1. **Desacoplamento da fonte governamental:** leituras de alta concorrência são absorvidas por camada intermediária com projeção de atributos, paginação, cache HTTP (`ETag`, `Cache-Control`) e índices espaciais — evitando que milhares de usuários disparem downloads integrais repetidos sobre os servidores do SICAR.
+2. **Separação rígida de responsabilidades:**
+   - **Frontend SPA (`src/`):** React 19 + TypeScript + Vite 8 + Tailwind CSS 4, com *code splitting* estrito por rota (`three`/`gsap` carregados apenas em `/` e `/jornada`; `maplibre-gl` apenas em `/atlas`; `echarts`/`d3` apenas em `/indicadores` e `/evolucao`).
+   - **Núcleo API (`server/`):** Express 4 montado sob `/api/v1/*`, com validação estrita Zod (`.strict()`), observabilidade real (`metrics.ts`), cache em memória com `ETag` (`memoryCache.ts`), exportador OOXML `.xlsx` nativo (`ooxmlXlsx.ts`), pipeline de quarentena (`territorialRepository.ts`) e adaptador SQL parametrizado PostGIS (`postgisAdapter.ts`).
+3. **Integridade semântica e transparência:** toda resposta carrega `classification` (`official`, `derived`, `historical`, `demonstration`, `conceptual`, `third_party_authorized`, `unverified`, `unavailable`) e metadados completos de `provenance`.
 
-## 2. Decisões Arquiteturais (ADRs)
+---
 
-- **ADR-01 — Independência de APIs pagas e IA generativa:** Todas as operações determinísticas (busca legal no Saber, consultas granulares, cartografia e métricas) operam sem Google Maps, Mapbox ou LLMs obrigatórios.
-- **ADR-02 — Cálculo geodésico de área:** Áreas espaciais nunca são calculadas em graus; utiliza-se elipsoide WGS84 via `@turf/area` no protótipo e `ST_Area(geography)` em PostGIS na produção.
-- **ADR-03 — Separação rigorosa de dados sintéticos:** Dados oficiais do IBGE nunca são misturados a dados demonstrativos. Polígonos sintéticos no piloto RJ exigem ativação explícita e exibem o selo `Dado de demonstração`.
-- **ADR-04 — Privacy by Design (LGPD):** Acesso público sem cadastro; zero consulta por CPF/CNPJ; remoção automática de atributos pessoais (`cpf`, `cnpj`, `titular`, `proprietario`) na importação manual de GeoJSON.
+## 2. Topologia dos Modos de Execução
 
-## 3. Segurança e Privacidade
+| Camada | Modo A — Protótipo Funcional (Atual) | Modo B — Produção Escalável (Pós-Aceleração) |
+| --- | --- | --- |
+| Interface Web | React 19 SPA + PWA (Service Worker) | React 19 SPA + PWA via CDN |
+| API Pública | Express `/api/v1/*` (OpenAPI 3.1.0) | Cluster stateless Express/Node atrás de API Gateway |
+| Motor Espacial | Snapshots IBGE verificados + índice em memória (WGS 84) | PostgreSQL 16 + PostGIS 3.4 com índices GiST (`infra/migrations/001_initial_postgis.sql`) |
+| Cache & Borda | Cache LRU/TTL em memória + `ETag` 304 | Valkey/Redis + CDN (Cloudflare / Serpro / GovCloud) |
+| Entrega Cartográfica | GeoJSON simplificado via `/api/v1/features` | Vector Tiles binários (MVT / PMTiles via Martin/Tegola) |
+| Ingestão & Quarentena | Quarentena em memória + SHA-256 + promoção via `X-TerraCAR-Admin-Token` | Workers assíncronos + tabela `ingestion_executions` + Object Storage S3/MinIO |
 
-- Cabeçalhos de segurança (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`).
-- Rate limiting por IP nas rotas `/api/v1/*`.
-- Validação estrita de entrada com `zod` (sem execução arbitrária de SQL).
-- Proteção contra SSRF: verificações ao vivo de conectores restringem-se à allowlist de domínios oficiais HTTPS (`servicodados.ibge.gov.br`, `terrabrasilis.dpi.inpe.br`, `www.car.gov.br`, `tiles.openfreemap.org`).
-- Credenciais futuras (Conecta gov.br) mantidas exclusivamente em variáveis de ambiente no servidor.
+---
 
-## 4. Acessibilidade (Metas WCAG 2.2 AA e eMAG)
+## 3. Fluxo de Consulta Granular e Exportação Seletiva
 
-- Skip link (`Pular para o conteúdo principal`), navegação por teclado e `focus-visible` de alto contraste.
-- Alternativa tabular acessível nos gráficos analíticos.
-- Nenhum estado comunicado apenas por cor (sempre acompanhado de rótulo explícito).
-- Respeito automático a `prefers-reduced-motion` + controle manual no módulo Preferências.
-- Áreas de toque móveis ≥ 44×44 px e suporte a `safe-area-inset-bottom`.
+1. Cliente envia `POST /api/v1/query` com filtros combináveis (`AND`/`OR`), `bbox` WGS 84, `spatialPredicate` (`intersects`, `contains`, `centroid`), `columns`, `sortBy` e paginação.
+2. Middleware valida o corpo com `querySchema.strict()` — qualquer chave desconhecida ou coordenada inválida retorna HTTP `400`.
+3. O motor aplica os predicados espaciais e tabulares sobre o universo completo **antes** da projeção de colunas.
+4. Na exportação (`POST /api/v1/exports`):
+   - Os identificadores canônicos correspondentes ao filtro são coletados **antes** da projeção, garantindo que a seleção de colunas nunca distorça a contagem nem quebre a exportação GeoJSON.
+   - Exportações `.xlsx` são geradas por `server/exports/ooxmlXlsx.ts` como arquivos binários OOXML ZIP reais (`PK\x03\x04`) contendo duas abas: `Dados` e `Proveniência`.
 
-## 5. Sustentabilidade Financeira (Estimativas Preliminares — Não Constituem Cotações)
+---
 
-| Estágio | Processamento | Banco / PostGIS | Armazenamento + Tiles | Cache / Monitoramento | Faixa Estimada Mensal (USD, ref. nuvem pública aberta) |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Protótipo Funcional** | 1 instância Node (0,5–1 vCPU) | Snapshots locais | < 500 MB | Memória local | USD 0 – 25 |
-| **Piloto Municipal** | 1 container (1 vCPU / 2 GB) | PostgreSQL/PostGIS básico | 10 GB S3 + PMTiles | Valkey gerenciado pequeno | USD 45 – 110 |
-| **Piloto Estadual (ex.: RJ)** | 2 instâncias (2 vCPU / 4 GB) | PostGIS 4 vCPU / 16 GB | 100 GB S3 + Martin tiles | Valkey + Prometheus/Grafana | USD 220 – 480 |
-| **Expansão Nacional** | Cluster autoescalável + workers | PostGIS HA particionado por UF | 1–2 TB S3 + CDN PMTiles/MVT | Valkey cluster + observabilidade | USD 1.400 – 3.500 |
+## 4. Transição Modo A → Modo B
 
-*Observação: Estimativas técnicas de referência baseadas em componentes 100% open source; valores reais dependem de provedor, política de retenção e volume de requisições simultâneas.*
+O arquivo `server/repositories/postgisAdapter.ts` implementa `buildParameterizedPostGisQuery(input)`, mapeando tabelas e colunas por *allowlists* estáticas e parametrizando 100% dos valores (`$1..$N`) com operadores PostGIS reais:
+- `intersects` → `ST_Intersects(geom, ST_MakeEnvelope(...))`
+- `contains` → `ST_CoveredBy(geom, ST_MakeEnvelope(...))`
+- `centroid` → `ST_Intersects(ST_Centroid(geom), ST_MakeEnvelope(...))`
+
+Quando `DATABASE_URL` não está configurada, `getPostGisStatus()` reporta explicitamente `MODE_A_IN_MEMORY_SNAPSHOT` sem simular conectividade de banco.

@@ -16,8 +16,8 @@ type Coverage = {uf: string; theme: Theme; count: number; source: string; bounds
 type Snapshot = {id: string; date: string; coverage: Coverage[]};
 type Result = {items: {id: string; publicId: string | null; uf: string; municipality: string | null}[]; next: string | null};
 type Comparison = {snapshot: string; date: string; uf: string; count: number};
-const button = 'border border-[var(--border)] px-2 py-1.5 disabled:opacity-50';
-const select = 'w-full border border-[var(--border)] bg-[var(--surface)] p-1.5';
+const button = 'border border-stone-300 px-2 py-1.5 disabled:opacity-50';
+const select = 'w-full border border-stone-300 bg-white p-1.5';
 
 async function request(path: string, init?: RequestInit) {
   const response = await fetch(root + path, init);
@@ -220,7 +220,7 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
 
   const ready = Boolean(map && current && available.includes(target) && points.length >= 3 && !drawing && !busy);
   return (
-    <section className="space-y-2 border-b border-[var(--border)] pb-3 text-xs" aria-label="Cadastro Ambiental Rural">
+    <section className="space-y-2 border-b border-stone-300 pb-3 text-xs" aria-label="Cadastro Ambiental Rural">
       <h2 className="font-bold">Cadastro Ambiental Rural</h2>
       {catalog.isPending && <p role="status">Consultando cobertura oficial…</p>}
       {catalog.error && <p role="status">{catalog.error.message}</p>}

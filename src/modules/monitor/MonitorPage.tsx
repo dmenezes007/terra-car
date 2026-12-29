@@ -1,253 +1,480 @@
-import {useQuery} from '@tanstack/react-query';
-import {Gauge, Play, RefreshCw, ShieldAlert} from 'lucide-react';
-import {useState} from 'react';
-import {formatBytes, formatDateTimePtBr, formatNumberPtBr} from '../../lib/format';
-import {api} from '../../services/apiClient';
-import type {BenchmarkMeasurement} from '../../types/api';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Activity, CheckCircle2, Play, RefreshCw, ShieldAlert, ShieldCheck, Zap } from 'lucide-react';
+import { terraCarApi } from '../../services/terraCarApi';
+import type { DataSourceRecord, IngestionExecutionRecord, OperationalMetrics } from '../../types/terracar';
 
-export function MonitorPage() {
-  const [runningBench, setRunningBench] = useState(false);
-  const [liveBench, setLiveBench] = useState<BenchmarkMeasurement | null>(null);
+interface BenchmarkResult {
+  executedAt: string;
+  environment: string;
+  repetitions: number;
+  dataset: string;
+  queryTested: string;
+  results: {
+    fullGeoJsonBytes: number;
+    fullTabularBytes: number;
+    selectiveQueryBytes: number;
+    matchingRecords: number;
+    reductionVsTabularPct: number;
+    reductionVsGeoJsonPct: number;
+    coldQueryAvgMs: number;
+    warmCacheAvgMs: number;
+    heapUsedMb: number;
+  };
+  limitations: string[];
+}
 
-  const metricsQuery = useQuery({
-    queryKey: ['metrics'],
-    queryFn: () => api.getMetrics(),
-    refetchInterval: 15000,
-  });
+interface ProbeOutcome {
+  reachable: boolean;
+  statusCode: number | null;
+  latencyMs: number;
+  checkedAt: string;
+  note: string;
+}
 
-  const readinessQuery = useQuery({
-    queryKey: ['readiness'],
-    queryFn: () => api.getReadiness(),
-  });
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
-  const sourcesQuery = useQuery({
-    queryKey: ['sources'],
-    queryFn: () => api.getSources(),
-  });
+export const MonitorPage: React.FC = () => {
+  const [metrics, setMetrics] = useState<OperationalMetrics | null>(null);
+  const [sources, setSources] = useState<DataSourceRecord[]>([]);
+  const [ingestions, setIngestions] = useState<IngestionExecutionRecord[]>([]);
+  const [postgisMode, setPostgisMode] = useState<string>('MODE_A_IN_MEMORY_SNAPSHOT');
+  const [probeResults, setProbeResults] = useState<Record<string, ProbeOutcome>>({});
+  const [probingId, setProbingId] = useState<string | null>(null);
+  const [benchmark, setBenchmark] = useState<BenchmarkResult | null>(null);
+  const [runningBenchmark, setRunningBenchmark] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const benchmark = liveBench || metricsQuery.data?.lastBenchmark || null;
-  const rt = metricsQuery.data?.runtime;
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [m, s, ing] = await Promise.all([
+        terraCarApi.getMetrics(),
+        terraCarApi.getSources(),
+        terraCarApi.getIngestions(),
+      ]);
+      setMetrics(m);
+      setSources(s.sources);
+      setIngestions(ing.executions);
+      setPostgisMode(ing.postgis.mode);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao carregar telemetria operacional.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleProbe = async (sourceId: string) => {
+    setProbingId(sourceId);
+    try {
+      const res = await terraCarApi.probeSource(sourceId);
+      setProbeResults((prev) => ({
+        ...prev,
+        [sourceId]: {
+          reachable: res.reachable,
+          statusCode: res.statusCode,
+          latencyMs: res.latencyMs,
+          checkedAt: res.checkedAt,
+          note: res.note,
+        },
+      }));
+    } catch (err) {
+      setProbeResults((prev) => ({
+        ...prev,
+        [sourceId]: {
+          reachable: false,
+          statusCode: null,
+          latencyMs: 0,
+          checkedAt: new Date().toISOString(),
+          note: err instanceof Error ? err.message : 'Erro ao sondar fonte.',
+        },
+      }));
+    } finally {
+      setProbingId(null);
+    }
+  };
 
   const handleRunBenchmark = async () => {
-    setRunningBench(true);
+    setRunningBenchmark(true);
     try {
-      const result = await api.runBenchmark(15);
-      setLiveBench(result);
-      await metricsQuery.refetch();
+      const res = await terraCarApi.runBenchmark();
+      setBenchmark(res);
+      // Refresh operational metrics after benchmark execution
+      const updated = await terraCarApi.getMetrics();
+      setMetrics(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao executar benchmark.');
     } finally {
-      setRunningBench(false);
+      setRunningBenchmark(false);
     }
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-      <header className="pb-6 border-b border-[var(--border)] flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <p className="font-mono text-xs text-[var(--text-muted)]">Módulo Monitor · Observabilidade e Laboratório de Desempenho</p>
-          <h1 className="display-section mt-1">Monitoramento operacional e evidências</h1>
-          <p className="mt-2 text-sm text-[var(--text-secondary)] max-w-2xl">
-            Separação transparente entre métricas técnicas reais da instância Terra CAR, disponibilidade das
-            bases públicas verificadas e recursos de fluxo cadastral dependentes de integração institucional.
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
+      <header className="pb-8 border-b border-[#171A17]/12 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="max-w-3xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#004D32]">
+            Monitor operacional e desempenho
+          </p>
+          <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#171A17] mt-2 leading-[1.08]">
+            Transparência de fontes e eficiência medida
+          </h1>
+          <p className="mt-3 text-base text-[#434E46] leading-relaxed">
+            Acompanhamento real da disponibilidade dos conectores públicos, das métricas desta instância do Núcleo
+            Terra CAR e do Laboratório de Performance reproduzível.
           </p>
         </div>
-
         <button
           type="button"
-          onClick={() => void metricsQuery.refetch()}
-          className="inline-flex items-center gap-2 border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold min-h-[42px]"
+          onClick={loadData}
+          disabled={loading}
+          className="inline-flex items-center gap-2 text-sm font-medium text-[#171A17] border border-[#171A17]/20 hover:border-[#004D32] hover:text-[#004D32] px-4 py-2 rounded-lg transition-colors self-start lg:self-auto cursor-pointer"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Atualizar métricas</span>
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          Atualizar leituras
         </button>
       </header>
 
-      {/* Section 1: Real Terra CAR Runtime Metrics */}
-      <section className="space-y-3">
-        <h2 className="font-display text-lg font-bold">01. Métricas técnicas reais da Terra CAR (Instância ativa)</h2>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--border)] border border-[var(--border)] tabular-nums">
-          <div className="bg-[var(--surface)] p-5">
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">Requisições API / Total</p>
-            <p className="mt-2 font-display text-2xl font-bold">
-              {rt ? `${formatNumberPtBr(rt.requests.api)} / ${formatNumberPtBr(rt.requests.total)}` : '—'}
-            </p>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Erros HTTP 4xx/5xx: {rt ? rt.requests.errors : '—'}
-            </p>
-          </div>
-          <div className="bg-[var(--surface)] p-5">
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">Latência média / p95</p>
-            <p className="mt-2 font-display text-2xl font-bold">
-              {rt ? `${rt.latency.avgMs} ms / ${rt.latency.p95Ms} ms` : '—'}
-            </p>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Amostras reais: {rt ? rt.latency.samples : '—'}
-            </p>
-          </div>
-          <div className="bg-[var(--surface)] p-5">
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">Taxa de acerto do cache</p>
-            <p className="mt-2 font-display text-2xl font-bold">
-              {rt ? `${rt.cache.hitRatePct.toFixed(1).replace('.', ',')}%` : '—'}
-            </p>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Hits: {rt?.cache.hits ?? 0} · Misses: {rt?.cache.misses ?? 0}
-            </p>
-          </div>
-          <div className="bg-[var(--surface)] p-5">
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">Economia por granularidade</p>
-            <p className="mt-2 font-display text-2xl font-bold text-[#004D32] dark:text-[#C5F64A]">
-              {rt ? formatBytes(rt.efficiency.bytesSavedByGranularity) : '—'}
-            </p>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Memória RSS: {rt ? `${rt.process.rssMb} MB` : '—'}
-            </p>
-          </div>
+      {error && (
+        <div className="mt-6 p-4 bg-[#991B1B]/6 border border-[#991B1B]/25 rounded-lg text-sm text-[#991B1B]">
+          {error}
+        </div>
+      )}
+
+      {/* Distinction Notice */}
+      <section className="mt-6 bg-white border border-[#171A17]/12 rounded-xl p-5 grid grid-cols-1 md:grid-cols-3 gap-6 text-xs text-[#434E46]">
+        <div>
+          <p className="font-semibold text-[#004D32]">1. Métricas internas desta instância</p>
+          <p className="mt-1">
+            Requisições, taxa de cache, latência p50/p95 e economia de transferência são medidos em tempo real pelo
+            servidor Express desta aplicação.
+          </p>
+        </div>
+        <div>
+          <p className="font-semibold text-[#171A17]">2. Disponibilidade de fontes públicas</p>
+          <p className="mt-1">
+            Sondagem sob demanda restrita a domínios oficiais autorizados (allowlist anti-SSRF), registrando código HTTP
+            e tempo de resposta reais.
+          </p>
+        </div>
+        <div>
+          <p className="font-semibold text-[#9A5B00]">3. Filas internas do SICAR (indisponíveis)</p>
+          <p className="mt-1">
+            Filas de análise dinamizada e métricas operacionais internas do governo federal exigem acesso restrito
+            (Conecta gov.br) e não são simuladas aqui.
+          </p>
         </div>
       </section>
 
-      {/* Section 2: Reproducible Performance Lab (Section 34) */}
-      <section className="border border-[var(--border-strong)] bg-[var(--surface)] p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
-          <div>
-            <div className="flex items-center gap-2">
-              <Gauge className="w-5 h-5 text-[#004D32] dark:text-[#C5F64A]" />
-              <h2 className="font-display text-xl font-bold">02. Laboratório de Desempenho (Medição Reproduzível)</h2>
-            </div>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Compara, sobre a mesma base oficial IBGE do Estado do Rio de Janeiro (92 municípios), a carga
-              integral estadual versus consulta granular com projeção de colunas em cache frio e cache aquecido.
-            </p>
+      {/* Live Metrics Strip */}
+      {metrics && (
+        <section aria-label="Métricas operacionais da instância" className="mt-8">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-display text-xl font-bold text-[#171A17]">
+              Telemetria real do Núcleo ({metrics.mode === 'prototype' ? 'Modo A — Protótipo Local' : 'Modo B — Produção'})
+            </h2>
+            <span className="text-xs font-mono text-[#5C6860] tabular-nums">
+              Tempo ativo: {metrics.uptimeSeconds}s
+            </span>
           </div>
 
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white border border-[#171A17]/12 rounded-xl p-5">
+              <p className="text-xs text-[#5C6860]">Requisições processadas</p>
+              <p className="font-display text-3xl font-bold text-[#171A17] tabular-nums mt-1">
+                {metrics.totalRequests.toLocaleString('pt-BR')}
+              </p>
+              <p className="text-xs text-[#5C6860] mt-1 tabular-nums">
+                Erros registrados: {metrics.errorCount}
+              </p>
+            </div>
+
+            <div className="bg-white border border-[#171A17]/12 rounded-xl p-5">
+              <p className="text-xs text-[#5C6860]">Latência (p50 / p95)</p>
+              <p className="font-display text-3xl font-bold text-[#171A17] tabular-nums mt-1">
+                {metrics.latencyP50Ms.toFixed(1)}
+                <span className="text-sm font-normal text-[#5C6860] ml-1">ms</span>
+              </p>
+              <p className="text-xs text-[#5C6860] mt-1 tabular-nums">
+                p95: {metrics.latencyP95Ms.toFixed(1)} ms
+              </p>
+            </div>
+
+            <div className="bg-white border border-[#171A17]/12 rounded-xl p-5">
+              <p className="text-xs text-[#5C6860]">Eficiência de cache</p>
+              <p className="font-display text-3xl font-bold text-[#004D32] tabular-nums mt-1">
+                {metrics.cacheHitRatePct.toFixed(1)}%
+              </p>
+              <p className="text-xs text-[#5C6860] mt-1 tabular-nums">
+                {metrics.cacheHits} acertos · {metrics.cacheMisses} perdas
+              </p>
+            </div>
+
+            <div className="bg-white border border-[#171A17]/12 rounded-xl p-5">
+              <p className="text-xs text-[#5C6860]">Economia em consultas seletivas</p>
+              <p className="font-display text-3xl font-bold text-[#004D32] tabular-nums mt-1">
+                {metrics.transferReductionPct.toFixed(1)}%
+              </p>
+              <p className="text-xs text-[#5C6860] mt-1 tabular-nums">
+                {formatBytes(metrics.bytesTransferred)} vs {formatBytes(metrics.baselineFullBytes)}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Reproducible Performance Laboratory */}
+      <section className="mt-10 bg-white border border-[#171A17]/12 rounded-xl p-6 sm:p-8">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#171A17]/10">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#004D32]">
+              Laboratório de Performance
+            </p>
+            <h2 className="font-display text-2xl font-bold text-[#171A17] mt-1">
+              Benchmark reproduzível: consulta seletiva vs carga integral
+            </h2>
+            <p className="text-sm text-[#434E46] mt-1">
+              Executa 10 repetições reais no servidor comparando o volume da malha completa do RJ (92 municípios) contra
+              uma consulta filtrada com projeção de colunas e cache aquecido.
+            </p>
+          </div>
           <button
             type="button"
-            disabled={runningBench}
-            onClick={() => void handleRunBenchmark()}
-            className="inline-flex items-center gap-2 bg-[#004D32] text-[#C5F64A] hover:bg-[#003b26] px-5 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0 min-h-[42px] disabled:opacity-50"
+            onClick={handleRunBenchmark}
+            disabled={runningBenchmark}
+            className="inline-flex items-center gap-2 text-sm font-medium text-white bg-[#004D32] hover:bg-[#003b26] disabled:opacity-60 px-5 py-2.5 rounded-lg transition-colors shrink-0 cursor-pointer"
           >
-            <Play className="w-3.5 h-3.5" />
-            <span>{runningBench ? 'Executando medição...' : 'Executar benchmark agora'}</span>
+            <Play className="w-4 h-4" />
+            {runningBenchmark ? 'Executando medição...' : 'Executar benchmark agora'}
           </button>
         </div>
 
-        {benchmark && (
-          <div className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--border)] border border-[var(--border)] tabular-nums">
-              <div className="bg-[var(--bg)] p-4">
-                <p className="font-mono text-[11px] text-[var(--text-muted)]">Carga integral (92 polígonos)</p>
-                <p className="mt-1 font-display text-2xl font-bold">
-                  {formatBytes(benchmark.dataset.fullPayloadBytes)}
+        {benchmark ? (
+          <div className="mt-6 space-y-5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-[#F7F8F3] rounded-lg p-4">
+                <p className="text-xs text-[#5C6860]">Redução vs GeoJSON completo</p>
+                <p className="font-display text-2xl font-bold text-[#004D32] tabular-nums mt-1">
+                  {benchmark.results.reductionVsGeoJsonPct}%
                 </p>
-                <p className="mt-0.5 font-mono text-xs text-[var(--text-secondary)]">
-                  Média: {benchmark.results.fullDownloadAvgMs} ms
-                </p>
-              </div>
-              <div className="bg-[var(--bg)] p-4">
-                <p className="font-mono text-[11px] text-[var(--text-muted)]">Consulta granular (3 mun., 5 col.)</p>
-                <p className="mt-1 font-display text-2xl font-bold text-[#004D32] dark:text-[#C5F64A]">
-                  {formatBytes(benchmark.dataset.granularPayloadBytes)}
-                </p>
-                <p className="mt-0.5 font-mono text-xs text-[var(--text-secondary)]">
-                  Cache frio: {benchmark.results.granularColdMs} ms
+                <p className="text-xs text-[#5C6860] tabular-nums mt-0.5">
+                  {formatBytes(benchmark.results.selectiveQueryBytes)} vs {formatBytes(benchmark.results.fullGeoJsonBytes)}
                 </p>
               </div>
-              <div className="bg-[var(--bg)] p-4">
-                <p className="font-mono text-[11px] text-[var(--text-muted)]">Redução de volume transferido</p>
-                <p className="mt-1 font-display text-2xl font-bold text-[#004D32] dark:text-[#C5F64A]">
-                  {benchmark.results.byteReductionPct.toFixed(2).replace('.', ',')}%
+              <div className="bg-[#F7F8F3] rounded-lg p-4">
+                <p className="text-xs text-[#5C6860]">Redução vs tabela integral</p>
+                <p className="font-display text-2xl font-bold text-[#004D32] tabular-nums mt-1">
+                  {benchmark.results.reductionVsTabularPct}%
                 </p>
-                <p className="mt-0.5 font-mono text-xs text-[var(--text-secondary)]">
-                  Fator aceleração: {benchmark.results.speedupFactor}×
+                <p className="text-xs text-[#5C6860] tabular-nums mt-0.5">
+                  Baseline tabular: {formatBytes(benchmark.results.fullTabularBytes)}
                 </p>
               </div>
-              <div className="bg-[var(--bg)] p-4">
-                <p className="font-mono text-[11px] text-[var(--text-muted)]">Latência cache aquecido (p95)</p>
-                <p className="mt-1 font-display text-2xl font-bold">{benchmark.results.granularP95Ms} ms</p>
-                <p className="mt-0.5 font-mono text-xs text-[var(--text-secondary)]">
-                  Média aquecida: {benchmark.results.granularWarmAvgMs} ms ({benchmark.scenario.repetitions}x)
+              <div className="bg-[#F7F8F3] rounded-lg p-4">
+                <p className="text-xs text-[#5C6860]">Tempo médio (frio / cache)</p>
+                <p className="font-display text-2xl font-bold text-[#171A17] tabular-nums mt-1">
+                  {benchmark.results.coldQueryAvgMs} ms / {benchmark.results.warmCacheAvgMs} ms
                 </p>
+                <p className="text-xs text-[#5C6860] tabular-nums mt-0.5">
+                  {benchmark.repetitions} execuções · {benchmark.results.matchingRecords} registros
+                </p>
+              </div>
+              <div className="bg-[#F7F8F3] rounded-lg p-4">
+                <p className="text-xs text-[#5C6860]">Memória heap (Node.js)</p>
+                <p className="font-display text-2xl font-bold text-[#171A17] tabular-nums mt-1">
+                  {benchmark.results.heapUsedMb} MB
+                </p>
+                <p className="text-xs text-[#5C6860] mt-0.5">{benchmark.environment}</p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
-              <div className="border border-[var(--border)] bg-[var(--bg)] p-4 space-y-1.5">
-                <p className="font-mono text-[11px] text-[var(--text-muted)]">Ambiente e Metodologia</p>
-                <p>{benchmark.methodology}</p>
-                <p className="font-mono text-[11px] text-[var(--text-secondary)] pt-1">
-                  Node {benchmark.environment.nodeVersion} · {benchmark.environment.platform}/{benchmark.environment.arch} ·{' '}
-                  {benchmark.environment.cpuCount} vCPU · RSS {benchmark.environment.memoryRssMb} MB ·{' '}
-                  Executado em {formatDateTimePtBr(benchmark.executedAt)}
-                </p>
-              </div>
-              <div className="border border-[var(--border)] bg-[var(--bg)] p-4 space-y-1.5">
-                <p className="font-mono text-[11px] text-[var(--text-muted)]">Limitações declaradas</p>
-                <ul className="list-disc pl-4 space-y-1 text-[var(--text-secondary)]">
-                  {benchmark.limitations.map((lim, i) => (
-                    <li key={i}>{lim}</li>
-                  ))}
-                </ul>
-              </div>
+            <div className="text-xs text-[#5C6860] space-y-1">
+              <p>
+                <strong className="text-[#171A17]">Consulta avaliada:</strong> {benchmark.queryTested} · Executada em{' '}
+                {new Date(benchmark.executedAt).toLocaleString('pt-BR')}
+              </p>
+              <p>
+                <strong className="text-[#171A17]">Escopo e limitações:</strong> {benchmark.limitations.join(' ')}
+              </p>
             </div>
+          </div>
+        ) : (
+          <div className="mt-5 flex items-center gap-3 text-sm text-[#5C6860]">
+            <Zap className="w-4 h-4 text-[#004D32] shrink-0" />
+            <span>
+              Nenhuma medição executada nesta sessão. Acione o botão acima para rodar o benchmark ao vivo no servidor.
+            </span>
           </div>
         )}
       </section>
 
-      {/* Section 3: Public Data Completeness vs Institutional Integration Pending */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
-          <h2 className="font-display text-lg font-bold">03. Completude e atualidade das bases públicas</h2>
-          <dl className="divide-y divide-[var(--border)] text-xs tabular-nums">
-            <div className="py-2.5 flex justify-between">
-              <dt className="text-[var(--text-secondary)]">Malha oficial IBGE (Brasil — UFs)</dt>
-              <dd className="font-mono font-semibold">
-                {readinessQuery.data?.officialSnapshotsLoaded.ufs ?? 27} / 27 (100%)
-              </dd>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <dt className="text-[var(--text-secondary)]">Malha oficial IBGE (Piloto RJ — Municípios)</dt>
-              <dd className="font-mono font-semibold">
-                {readinessQuery.data?.officialSnapshotsLoaded.rjMunicipalities ?? 92} / 92 (100%)
-              </dd>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <dt className="text-[var(--text-secondary)]">Conectores verificados ao vivo</dt>
-              <dd className="font-mono font-semibold">
-                {sourcesQuery.data?.summary.verifiedAndFunctional ?? 0} de {sourcesQuery.data?.summary.total ?? 0}
-              </dd>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <dt className="text-[var(--text-secondary)]">Modalidade de execução atual</dt>
-              <dd className="font-mono font-semibold">Protótipo Funcional (Node.js + Cache local)</dd>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <dt className="text-[var(--text-secondary)]">Serviços de produção (PostGIS / Martin / DuckDB)</dt>
-              <dd className="font-mono text-[var(--text-muted)]">Configurados em infra/ (não provisionados aqui)</dd>
-            </div>
-          </dl>
-        </section>
+      {/* Honest Data Source Connector Registry */}
+      <section className="mt-10">
+        <div className="mb-4">
+          <h2 className="font-display text-2xl font-bold text-[#171A17]">
+            Registro oficial de conectores e fontes ({sources.length})
+          </h2>
+          <p className="text-sm text-[#434E46] mt-1">
+            Cada fonte exibe sua situação real de integração. Conectores que exigem credenciais institucionais ou
+            importação manual permanecem desabilitados de forma transparente.
+          </p>
+        </div>
 
-        <section className="border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-[#8A4B08] dark:text-[#FFB43B]" />
-            <h2 className="font-display text-lg font-bold">
-              04. Fluxos cadastrais e filas de análise (Integração institucional)
-            </h2>
+        <div className="bg-white border border-[#171A17]/12 rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[#171A17]/12 bg-[#F7F8F3] text-xs uppercase tracking-wider text-[#5C6860]">
+                  <th className="py-3 px-4 font-semibold">Fonte e instituição</th>
+                  <th className="py-3 px-4 font-semibold">Situação real</th>
+                  <th className="py-3 px-4 font-semibold">Serviço / Formato</th>
+                  <th className="py-3 px-4 font-semibold">Autenticação</th>
+                  <th className="py-3 px-4 font-semibold text-right">Sondagem ao vivo</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#171A17]/10">
+                {sources.map((src) => {
+                  const probe = probeResults[src.id];
+                  const isVerified = src.status === 'Verificada e funcional';
+                  const isBlocked =
+                    src.status === 'Dependente de credenciais' || src.status === 'Dependente de importação manual';
+
+                  return (
+                    <tr key={src.id} className="align-top hover:bg-[#F7F8F3]/60">
+                      <td className="py-4 px-4 max-w-md">
+                        <p className="font-semibold text-[#171A17]">{src.name}</p>
+                        <p className="text-xs text-[#5C6860] mt-0.5">
+                          {src.institution} · {src.coverage}
+                        </p>
+                        <p className="text-xs text-[#434E46] mt-1.5">{src.limitations[0]}</p>
+                        {probe && (
+                          <p
+                            className={`text-xs font-mono mt-1.5 ${
+                              probe.reachable ? 'text-[#004D32]' : 'text-[#991B1B]'
+                            }`}
+                          >
+                            Sonda: {probe.reachable ? `HTTP ${probe.statusCode}` : 'Inacessível'} · {probe.latencyMs}ms —{' '}
+                            {probe.note}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                            isVerified ? 'text-[#004D32]' : isBlocked ? 'text-[#9A5B00]' : 'text-[#434E46]'
+                          }`}
+                        >
+                          {isVerified ? (
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          ) : isBlocked ? (
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                          ) : (
+                            <Activity className="w-3.5 h-3.5" />
+                          )}
+                          {src.status}
+                        </span>
+                      </td>
+                      <td className="py-4 px-4 text-xs text-[#434E46]">
+                        <p className="font-medium text-[#171A17]">{src.serviceType}</p>
+                        <p className="text-[#5C6860] mt-0.5">{src.dataFormat}</p>
+                      </td>
+                      <td className="py-4 px-4 text-xs text-[#434E46] max-w-xs">{src.authRequirement}</td>
+                      <td className="py-4 px-4 text-right whitespace-nowrap">
+                        {src.verifiedTechnicalUrl ? (
+                          <button
+                            type="button"
+                            disabled={probingId === src.id}
+                            onClick={() => handleProbe(src.id)}
+                            className="text-xs font-medium text-[#004D32] hover:underline disabled:opacity-50 cursor-pointer"
+                          >
+                            {probingId === src.id ? 'Testando...' : 'Testar fonte'}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-[#5C6860]">Sem endpoint público</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            A Terra CAR não simula acesso a filas internas de órgãos estaduais ambientais (como o INEA/RJ)
-            nem inventa indicadores de pendências, retificações ou tempo médio de análise do SICAR.
+        </div>
+      </section>
+
+      {/* Controlled Ingestion & Quarantine Audit Table */}
+      <section className="mt-10 bg-white border border-[#171A17]/12 rounded-xl p-6 sm:p-8">
+        <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[#171A17]/10">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#004D32]">
+              Governança de Ingestão e Quarentena
+            </p>
+            <h2 className="font-display text-2xl font-bold text-[#171A17] mt-1">
+              Trilha de validação, quarentena e publicação administrativa
+            </h2>
+            <p className="text-sm text-[#434E46] mt-1">
+              Uploads de sessão passam por checksum SHA-256, validação WGS 84 e allowlist pública (LGPD), permanecendo isolados em quarentena até aprovação administrativa autenticada.
+            </p>
+          </div>
+          <div className="text-xs font-mono-data text-[#5C6860] flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-[#004D32]" aria-hidden="true" />
+            <span>Motor espacial: {postgisMode}</span>
+          </div>
+        </div>
+
+        {ingestions.length === 0 ? (
+          <p className="mt-5 text-sm text-[#5C6860]">
+            Nenhuma importação manual registrada nesta sessão. Utilize o Atlas (importar GeoJSON) ou POST /api/v1/import/geojson para testar o pipeline de quarentena.
           </p>
-          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            Os seguintes painéis estão arquiteturalmente preparados para ativação futura mediante área
-            autenticada com controle de perfil (RBAC) e credenciamento oficial junto ao catálogo Conecta gov.br:
-          </p>
-          <ul className="text-xs text-[var(--text-muted)] list-disc pl-5 space-y-1">
-            <li>Estoque cadastral por situação (Ativo, Pendente, Cancelado, Suspenso) em tempo real;</li>
-            <li>Fluxo de análise dinamizada e análise técnica estadual;</li>
-            <li>Histórico de retificações e notificações por município;</li>
-            <li>Diagnóstico de inconsistências geométricas sobre base completa do SICAR.</li>
-          </ul>
-        </section>
-      </div>
+        ) : (
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-[#171A17]/12 bg-[#F7F8F3] text-[#5C6860] uppercase tracking-wider">
+                  <th className="py-2.5 px-3 font-semibold">Execução / SHA-256</th>
+                  <th className="py-2.5 px-3 font-semibold">Status</th>
+                  <th className="py-2.5 px-3 font-semibold">Classificação</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Aceitas / Rejeitadas</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">PII bloqueados</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Área geodésica</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#171A17]/10">
+                {ingestions.map((ing) => (
+                  <tr key={ing.executionId}>
+                    <td className="py-3 px-3">
+                      <div className="font-mono-data font-semibold text-[#171A17]">{ing.executionId}</div>
+                      <div className="font-mono-data text-[#5C6860]">{ing.sha256.slice(0, 16)}… · {ing.sourceLabel}</div>
+                    </td>
+                    <td className="py-3 px-3 font-medium text-[#171A17]">{ing.status}</td>
+                    <td className="py-3 px-3 text-[#434E46]">{ing.classification}</td>
+                    <td className="py-3 px-3 text-right font-mono-data tabular-nums">
+                      {ing.acceptedCount} / {ing.rejectedCount}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono-data tabular-nums text-[#004D32]">
+                      {ing.piiFieldsBlocked}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono-data tabular-nums">
+                      {ing.geodesicAreaTotalHa.toLocaleString('pt-BR')} ha
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
-}
+};
+
+export default MonitorPage;

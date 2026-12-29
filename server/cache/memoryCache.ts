@@ -1,76 +1,78 @@
-import crypto from 'crypto';
-import {observability} from '../observability/logger.ts';
+import crypto from 'node:crypto';
 
-interface CacheItem<T> {
+interface CacheEntry<T> {
   value: T;
   etag: string;
+  byteLength: number;
   expiresAt: number;
   createdAt: number;
 }
 
 export class MemoryCache {
-  private readonly store = new Map<string, CacheItem<unknown>>();
+  private store = new Map<string, CacheEntry<unknown>>();
   private readonly maxEntries: number;
+  public hits = 0;
+  public misses = 0;
 
-  constructor(maxEntries = 250) {
+  constructor(maxEntries = 200) {
     this.maxEntries = maxEntries;
   }
 
-  computeEtag(payload: unknown): string {
-    const raw = typeof payload === 'string' ? payload : JSON.stringify(payload);
-    return `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"`;
-  }
-
-  get<T>(key: string): {value: T; etag: string} | null {
-    const item = this.store.get(key);
-    if (!item) {
-      observability.recordCacheMiss();
+  public get<T>(key: string): CacheEntry<T> | null {
+    const entry = this.store.get(key);
+    if (!entry) {
+      this.misses += 1;
       return null;
     }
-    if (Date.now() > item.expiresAt) {
+    if (Date.now() > entry.expiresAt) {
       this.store.delete(key);
-      observability.recordCacheMiss();
+      this.misses += 1;
       return null;
     }
-    observability.recordCacheHit();
-    return {value: item.value as T, etag: item.etag};
+    // Refresh LRU order
+    this.store.delete(key);
+    this.store.set(key, entry);
+    this.hits += 1;
+    return entry as CacheEntry<T>;
   }
 
-  set<T>(key: string, value: T, ttlSeconds = 300): string {
+  public set<T>(key: string, value: T, ttlMs = 5 * 60 * 1000): CacheEntry<T> {
     if (this.store.size >= this.maxEntries) {
       const oldestKey = this.store.keys().next().value;
-      if (oldestKey) {
-        this.store.delete(oldestKey);
-      }
+      if (oldestKey) this.store.delete(oldestKey);
     }
-    const etag = this.computeEtag(value);
-    this.store.set(key, {
+    const serialized = JSON.stringify(value);
+    const byteLength = Buffer.byteLength(serialized, 'utf8');
+    const etag = `"${crypto.createHash('sha1').update(serialized).digest('hex').slice(0, 16)}"`;
+    const entry: CacheEntry<T> = {
       value,
       etag,
+      byteLength,
+      expiresAt: Date.now() + ttlMs,
       createdAt: Date.now(),
-      expiresAt: Date.now() + ttlSeconds * 1000,
-    });
-    return etag;
+    };
+    this.store.set(key, entry);
+    return entry;
   }
 
-  invalidate(prefix?: string) {
-    if (!prefix) {
-      this.store.clear();
-      return;
-    }
+  public invalidatePrefix(prefix: string): number {
+    let removed = 0;
     for (const key of this.store.keys()) {
       if (key.startsWith(prefix)) {
         this.store.delete(key);
+        removed += 1;
       }
     }
+    return removed;
   }
 
-  stats() {
-    return {
-      entries: this.store.size,
-      maxEntries: this.maxEntries,
-    };
+  public clear(): void {
+    this.store.clear();
+  }
+
+  public size(): number {
+    return this.store.size;
   }
 }
 
-export const apiCache = new MemoryCache(300);
+export const apiCache = new MemoryCache(250);

@@ -5,7 +5,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/terra.ts": { "includeFiles": "data/official/**" }
+    "api/terra.ts": { "includeFiles": "data/samples/**" }
   },
   "routes": [
     { "src": "/api(?:/.*)?", "dest": "/api/terra" },

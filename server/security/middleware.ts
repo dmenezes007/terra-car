@@ -1,18 +1,16 @@
-import type {NextFunction, Request, Response} from 'express';
-import {observability} from '../observability/logger.ts';
+import type { NextFunction, Request, Response } from 'express';
 
-// Allowlist of official public institutional hosts permitted for outbound server verification
-export const OFFICIAL_HOST_ALLOWLIST = new Set<string>([
+const ALLOWED_EXTERNAL_HOSTS = new Set<string>([
   'servicodados.ibge.gov.br',
-  'terrabrasilis.dpi.inpe.br',
-  'www.car.gov.br',
+  'apisidra.ibge.gov.br',
   'tiles.openfreemap.org',
+  'terrabrasilis.dpi.inpe.br',
 ]);
 
-export function assertSafeExternalUrl(rawUrl: string): URL {
+export function validateExternalUrl(rawUrl: string): URL {
   const parsed = new URL(rawUrl);
   if (parsed.protocol !== 'https:') {
-    throw new Error('Somente protocolo HTTPS é permitido para conectores externos.');
+    throw new Error('Somente requisições HTTPS são permitidas para fontes externas.');
   }
   const host = parsed.hostname.toLowerCase();
   if (
@@ -22,53 +20,51 @@ export function assertSafeExternalUrl(rawUrl: string): URL {
     host.startsWith('10.') ||
     host.startsWith('192.168.') ||
     host.startsWith('169.254.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
   ) {
-    throw new Error('Endereços internos ou privados são bloqueados.');
+    throw new Error('Acesso a endereços internos ou privados bloqueado.');
   }
-  if (!OFFICIAL_HOST_ALLOWLIST.has(host)) {
-    throw new Error(`Host externo não autorizado pela allowlist institucional: ${host}`);
+  if (!ALLOWED_EXTERNAL_HOSTS.has(host)) {
+    throw new Error(`Host externo não autorizado na allowlist: ${host}`);
   }
   return parsed;
 }
 
-export function securityHeadersMiddleware(_req: Request, res: Response, next: NextFunction) {
+export function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
-  // Content Security Policy compatible with MapLibre WebGL workers, OpenFreeMap tiles, and Google Fonts
+  // CSP tailored for React + WebGL + MapLibre + OpenFreeMap + Google Fonts fallback
   res.setHeader(
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' blob:",
-      "worker-src 'self' blob:",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
-      "img-src 'self' data: blob: https://tiles.openfreemap.org https://terrabrasilis.dpi.inpe.br",
-      "connect-src 'self' https://tiles.openfreemap.org https://servicodados.ibge.gov.br https://terrabrasilis.dpi.inpe.br",
-      "object-src 'none'",
-      "base-uri 'self'",
-    ].join('; ')
+      "img-src 'self' data: blob: https://tiles.openfreemap.org",
+      "connect-src 'self' ws: wss: data: blob: https://servicodados.ibge.gov.br https://tiles.openfreemap.org https://fonts.googleapis.com https://fonts.gstatic.com",
+      "worker-src 'self' blob:",
+    ].join('; '),
   );
   next();
 }
 
-export function corsMiddleware(req: Request, res: Response, next: NextFunction) {
+export function restrictiveCors(req: Request, res: Response, next: NextFunction): void {
   const origin = req.headers.origin;
-  const host = req.headers.host;
-  const allowedOrigins = new Set<string>([
-    process.env.APP_URL || '',
-    host ? `http://${host}` : '',
-    host ? `https://${host}` : '',
-    'http://localhost:3000',
-  ]);
-
-  if (origin && allowedOrigins.has(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, If-None-Match');
+  const host = req.headers.host || '';
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost === host || originHost.startsWith('localhost:') || originHost.endsWith('.run.app')) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, If-None-Match');
+      }
+    } catch {
+      // Ignore malformed origin header
+    }
   }
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -82,61 +78,34 @@ interface RateBucket {
   resetAt: number;
 }
 
-const buckets = new Map<string, RateBucket>();
+const rateBuckets = new Map<string, RateBucket>();
 
-export function apiRateLimiter(maxRequests = 180, windowMs = 60_000) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+export function createRateLimiter(maxPerMinute: number) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const key = (req.ip || req.socket.remoteAddress || 'unknown') + ':' + req.path.split('/').slice(0, 4).join('/');
     const now = Date.now();
-    const bucket = buckets.get(ip);
+    const bucket = rateBuckets.get(key);
 
     if (!bucket || now > bucket.resetAt) {
-      buckets.set(ip, {count: 1, resetAt: now + windowMs});
-      res.setHeader('X-RateLimit-Limit', String(maxRequests));
-      res.setHeader('X-RateLimit-Remaining', String(maxRequests - 1));
+      rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+      res.setHeader('X-RateLimit-Limit', String(maxPerMinute));
+      res.setHeader('X-RateLimit-Remaining', String(maxPerMinute - 1));
       next();
       return;
     }
 
-    if (bucket.count >= maxRequests) {
-      res.setHeader('Retry-After', String(Math.ceil((bucket.resetAt - now) / 1000)));
+    bucket.count += 1;
+    res.setHeader('X-RateLimit-Limit', String(maxPerMinute));
+    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, maxPerMinute - bucket.count)));
+
+    if (bucket.count > maxPerMinute) {
       res.status(429).json({
-        error: {
-          code: 'RATE_LIMIT_EXCEEDED',
-          message: 'Limite temporário de requisições excedido. Tente novamente em instantes.',
-        },
+        error: 'Limite de requisições excedido',
+        code: 'RATE_LIMIT_EXCEEDED',
+        retryAfterSeconds: Math.ceil((bucket.resetAt - now) / 1000),
       });
       return;
     }
-
-    bucket.count += 1;
-    res.setHeader('X-RateLimit-Limit', String(maxRequests));
-    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, maxRequests - bucket.count)));
     next();
   };
-}
-
-export function requestMetricsMiddleware(req: Request, res: Response, next: NextFunction) {
-  const start = performance.now();
-  const isApi = req.path.startsWith('/api/');
-  let bytes = 0;
-
-  const originalSend = res.send.bind(res);
-  res.send = ((body?: unknown) => {
-    if (typeof body === 'string') {
-      bytes = Buffer.byteLength(body, 'utf8');
-    } else if (Buffer.isBuffer(body)) {
-      bytes = body.length;
-    } else if (body !== undefined && body !== null) {
-      bytes = Buffer.byteLength(JSON.stringify(body), 'utf8');
-    }
-    return originalSend(body);
-  }) as typeof res.send;
-
-  res.on('finish', () => {
-    const duration = performance.now() - start;
-    observability.recordRequest(duration, isApi, res.statusCode, bytes);
-  });
-
-  next();
 }

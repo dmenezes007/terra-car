@@ -1,145 +1,178 @@
 @import "tailwindcss";
-@import "maplibre-gl/dist/maplibre-gl.css";
-@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+   TERRA CAR — DESIGN TOKENS & MANDATORY TYPOGRAPHIC SYSTEM
+   ============================================================================ */
+
+/*
+  Original proprietary font files for "fonteDisplay" were not supplied in this
+  workspace. Per Section 09, no font files are fabricated. Drop licensed WOFF2
+  assets into /public/fonts/ and uncomment the @font-face declarations below
+  to activate the original display face with zero layout refactor.
+
+@font-face {
+  font-family: "fonteDisplay";
+  src: url("/fonts/fonteDisplay-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "fonteDisplay";
+  src: url("/fonts/fonteDisplay-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "fonteDisplay";
+  src: url("/fonts/fonteDisplay-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+*/
 
 :root {
-  /* Terra CAR Brand Palette */
-  --terra-lima: #C5F64A;
-  --terra-vegetacao: #00A83B;
-  --terra-floresta: #004D32;
-  --terra-semente: #DFE9D4;
-  --terra-papel: #F6F6F0;
-  --terra-carbono: #171A17;
-  --terra-sol: #FFB43B;
-  --terra-agua: #299FC8;
-  --terra-solo: #E7D3B2;
-  --terra-branco: #FFFFFF;
+  /* Mandatory Display & Interface Font Aliases (Section 09) */
+  --font-display: "fonteDisplay", "fonteDisplay Fallback", "Bricolage Grotesque", sans-serif;
+  --font-interface: "fonteDisplay", "fonteDisplay Fallback", "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  /* Semantic Tokens — Light Default */
-  --bg: #F6F6F0;
-  --surface: #FFFFFF;
-  --surface-subtle: #EDF1E7;
-  --surface-strong: #004D32;
-  --text-primary: #171A17;
-  --text-secondary: #4A524B;
-  --text-muted: #667067;
-  --border: #D4DACF;
-  --border-strong: #171A17;
-  --accent: #004D32;
-  --accent-lima: #C5F64A;
-  --interactive: #00A83B;
+  /* Cinematic Atmospheric Palette (Section 10) */
+  --tc-atmos-white: #E8EAE2;
+  --tc-mist-blue: #A6BBC4;
+  --tc-botanical: #789263;
+  --tc-forest: #344F3C;
+  --tc-mineral: #142D28;
+  --tc-charcoal: #18221E;
+  --tc-earth: #B7A58A;
+
+  /* Product & Editorial Palette (Section 10) */
+  --tc-lima: #C5F64A;
+  --tc-vegetacao: #00A83B;
+  --tc-floresta: #004D32;
+  --tc-semente: #DFE9D4;
+  --tc-papel: #F6F6F0;
+  --tc-carbono: #171A17;
+  --tc-sol: #FFB43B;
+  --tc-agua: #299FC8;
+  --tc-solo: #E7D3B2;
+  --tc-branco: #FFFFFF;
+
+  /* Semantic Design Tokens */
+  --bg-canvas: var(--tc-papel);
+  --bg-surface: var(--tc-branco);
+  --bg-subtle: var(--tc-semente);
+  --bg-dark: var(--tc-mineral);
+  --text-primary: var(--tc-carbono);
+  --text-secondary: #434E46;
+  --text-muted: #5C6860;
+  --border-hairline: rgba(23, 26, 23, 0.12);
+  --border-strong: rgba(20, 45, 40, 0.28);
   --focus-ring: #004D32;
 
-  /* Semantic Status (always paired with explicit text labels) */
-  --status-official: #004D32;
-  --status-derived: #1D6E8F;
-  --status-warning: #9A5B00;
-  --status-unavailable: #667067;
-  --status-demo: #8A4B08;
-  --status-error: #B42318;
+  /* Environmental Semantic Tokens */
+  --layer-terrain: #B7A58A;
+  --layer-vegetation: #00A83B;
+  --layer-hydrography: #299FC8;
+  --layer-app: #1D7A9C;
+  --layer-rl: #004D32;
+  --layer-consolidated: #FFB43B;
+  --layer-boundary: #C5F64A;
 }
 
-.dark {
-  --bg: #0F120F;
-  --surface: #171C17;
-  --surface-subtle: #1F261F;
-  --surface-strong: #004D32;
-  --text-primary: #F2F4EE;
-  --text-secondary: #B4BEB4;
-  --text-muted: #8B968B;
-  --border: #2A332A;
-  --border-strong: #C5F64A;
-  --accent: #C5F64A;
-  --accent-lima: #C5F64A;
-  --interactive: #00C445;
-  --focus-ring: #C5F64A;
-
-  --status-official: #7CE39E;
-  --status-derived: #6BC5E8;
-  --status-warning: #FFB43B;
-  --status-unavailable: #9BA59B;
-  --status-demo: #FFB43B;
-  --status-error: #F97066;
+html {
+  font-family: var(--font-interface);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  scroll-behavior: auto;
+  overflow-x: clip;
 }
 
-@layer base {
-  html {
-    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: var(--bg);
-    color: var(--text-primary);
-    scroll-behavior: smooth;
-  }
-
-  h1, h2, h3, .font-display {
-    font-family: 'Space Grotesk', 'Manrope', sans-serif;
-    text-wrap: balance;
-  }
-
-  code, pre, .font-mono {
-    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
-  }
-
-  *:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  overflow-x: clip;
 }
 
-.display-hero {
-  font-family: 'Space Grotesk', sans-serif;
-  font-size: clamp(2.5rem, 6.2vw, 5.75rem);
-  line-height: 0.96;
-  letter-spacing: -0.035em;
-  font-weight: 700;
+.font-display {
+  font-family: var(--font-display);
+  text-wrap: balance;
 }
 
-.display-section {
-  font-family: 'Space Grotesk', sans-serif;
-  font-size: clamp(1.75rem, 3.2vw, 2.75rem);
-  line-height: 1.08;
-  letter-spacing: -0.025em;
-  font-weight: 600;
+.font-interface {
+  font-family: var(--font-interface);
+}
+
+.font-mono-data {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Safe area padding utility for mobile PWAs */
-.pb-safe {
+/* Monumental Fluid Editorial Typography */
+.headline-monumental {
+  font-family: var(--font-display);
+  font-size: clamp(2.5rem, 6.8vw, 7.25rem);
+  line-height: 0.94;
+  letter-spacing: -0.032em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.headline-chapter {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.6vw, 4.75rem);
+  line-height: 0.98;
+  letter-spacing: -0.028em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.headline-section {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.8vw, 2.5rem);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+/* Accessible visible focus rings (WCAG 2.2 AA / eMAG) */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.dark-surface :focus-visible {
+  outline-color: var(--tc-lima);
+}
+
+/* Safe area helpers for standalone PWA */
+.safe-pb {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-/* Reduced motion enforcement */
+.safe-pt {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+/* Reduced motion compliance */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }
 
-.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+.reduced-motion *, .reduced-motion *::before, .reduced-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
-  scroll-behavior: auto !important;
-}
-
-/* MapLibre popup styling matching Swiss editorial system */
-.maplibregl-popup-content {
-  background: var(--surface) !important;
-  color: var(--text-primary) !important;
-  border: 1px solid var(--border-strong) !important;
-  border-radius: 2px !important;
-  padding: 12px 14px !important;
-  box-shadow: none !important;
-  font-family: 'Manrope', sans-serif !important;
-}
-.maplibregl-popup-tip {
-  border-top-color: var(--border-strong) !important;
-}
-.maplibregl-ctrl-attrib {
-  font-size: 10px !important;
 }

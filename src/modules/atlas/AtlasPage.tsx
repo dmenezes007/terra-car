@@ -1,862 +1,889 @@
-import {useQuery} from '@tanstack/react-query';
-import * as turf from '@turf/turf';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {CarAtlasPanel} from './CarAtlasPanel';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   Compass,
   Download,
   Layers,
+  MapPin,
   Ruler,
+  Search,
   Share2,
-  SlidersHorizontal,
   Star,
-  Trash2,
-  X,
+  Table,
+  Upload,
 } from 'lucide-react';
-import * as maplibregl from 'maplibre-gl';
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {Link, useSearchParams} from 'react-router-dom';
-import {ProvenanceInline} from '../../design-system/components/ProvenancePanel';
-import {usePreferences} from '../../hooks/usePreferences';
-import {formatHa, formatNumberPtBr, formatPercent} from '../../lib/format';
-import {api} from '../../services/apiClient';
+import { ClassificationText, ProvenanceDisclosure } from '../../components/ProvenanceDisclosure';
+import { terraCarApi } from '../../services/terraCarApi';
+import { useAppState } from '../../state/AppStateContext';
+import type { LayerDefinition, TerritoryRecord } from '../../types/terracar';
 
-import {CarAtlasPanel} from './CarAtlasPanel';
+function haversineKm(a: [number, number], b: [number, number]): number {
+  const R = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b[1] - a[1]);
+  const dLon = toRad(b[0] - a[0]);
+  const lat1 = toRad(a[1]);
+  const lat2 = toRad(b[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
 
-type ChoroplethMetric =
-  | 'taxaOcupacaoAgroPct'
-  | 'estabelecimentosAgro2017'
-  | 'areaTerritorialHa'
-  | 'areaColhidaHa2023';
-
-const METRIC_LABELS: Record<ChoroplethMetric, {label: string; unit: string; stops: [number, string][]}> = {
-  taxaOcupacaoAgroPct: {
-    label: 'Ocupação agropecuária (2017)',
-    unit: '%',
-    stops: [
-      [0, '#DFE9D4'],
-      [25, '#9ED49B'],
-      [50, '#2BB058'],
-      [75, '#006B43'],
-      [95, '#004D32'],
-    ],
-  },
-  estabelecimentosAgro2017: {
-    label: 'Estabelecimentos agropecuários (2017)',
-    unit: 'unidades',
-    stops: [
-      [0, '#E7D3B2'],
-      [200, '#B8D8A3'],
-      [800, '#36B059'],
-      [2000, '#007A43'],
-      [4000, '#004D32'],
-    ],
-  },
-  areaTerritorialHa: {
-    label: 'Área territorial oficial (IBGE)',
-    unit: 'ha',
-    stops: [
-      [0, '#DFE9D4'],
-      [25000, '#8DC9D8'],
-      [75000, '#299FC8'],
-      [150000, '#136B8A'],
-      [300000, '#004D32'],
-    ],
-  },
-  areaColhidaHa2023: {
-    label: 'Área colhida de lavouras (PAM 2023)',
-    unit: 'ha',
-    stops: [
-      [0, '#F6F6F0'],
-      [500, '#E7D3B2'],
-      [2500, '#FFB43B'],
-      [10000, '#00A83B'],
-      [40000, '#004D32'],
-    ],
-  },
-};
-
-const FALLBACK_VECTOR_STYLE: maplibregl.StyleSpecification = {
-  version: 8,
-  sources: {},
-  layers: [
-    {
-      id: 'background',
-      type: 'background',
-      paint: {'background-color': '#ECEFE8'},
-    },
-  ],
-};
-
-export function AtlasPage() {
+export const AtlasPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const {prefs, toggleFavorite, isFavorite} = usePreferences();
+  const { setSelectedTerritory, favorites, toggleFavorite } = useAppState();
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const [carClient] = useState(() => new QueryClient({defaultOptions: {queries: {retry: false}}}));
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const [mapReady, setMapReady] = useState(false);
 
-  const [activeLayer, setActiveLayer] = useState<'rj-municipios' | 'br-ufs'>('rj-municipios');
-  const [showDemoPolygons, setShowDemoPolygons] = useState(() => searchParams.get('demo') === '1');
-  const [metric, setMetric] = useState<ChoroplethMetric>('taxaOcupacaoAgroPct');
-  const [fillOpacity, setFillOpacity] = useState(0.72);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [layers, setLayers] = useState<LayerDefinition[]>([]);
+  const [territories, setTerritories] = useState<TerritoryRecord[]>([]);
+  const [layerVisibility, setLayerVisibility] = useState<Record<string, boolean>>({
+    rj_municipios: true,
+    uf_limites: true,
+    car_demo_parcelas: true,
+    imported_user_geojson: true,
+  });
+  const [layerOpacity, setLayerOpacity] = useState<Record<string, number>>({
+    rj_municipios: 0.72,
+    uf_limites: 0.3,
+    car_demo_parcelas: 0.82,
+    imported_user_geojson: 0.85,
+  });
+
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedFeature, setSelectedFeature] = useState<Record<string, unknown> | null>(null);
+  const [viewMode, setViewMode] = useState<'mapa' | 'tabela'>('mapa');
+  const [isTilted, setIsTilted] = useState(false);
+  const [measureMode, setMeasureMode] = useState(false);
+  const [measurePoints, setMeasurePoints] = useState<Array<[number, number]>>([]);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [mapError, setMapError] = useState<string | null>(null);
 
-  // Geodesic Measurement Tool
-  const [measureMode, setMeasureMode] = useState<'off' | 'distance' | 'area'>('off');
-  const [measurePoints, setMeasurePoints] = useState<[number, number][]>([]);
   const measureModeRef = useRef(measureMode);
   measureModeRef.current = measureMode;
 
-  const [shareCopied, setShareCopied] = useState(false);
-
-  const rjGeoQuery = useQuery({
-    queryKey: ['features', 'rj-municipios'],
-    queryFn: () => api.getFeatures('rj-municipios'),
-  });
-
-  const brGeoQuery = useQuery({
-    queryKey: ['features', 'br-ufs'],
-    queryFn: () => api.getFeatures('br-ufs'),
-  });
-
-  const demoGeoQuery = useQuery({
-    queryKey: ['features', 'demo-imoveis-rj'],
-    queryFn: () => api.getFeatures('demo-imoveis-rj'),
-    enabled: showDemoPolygons,
-  });
-
-  const sicarImportedQuery = useQuery({
-    queryKey: ['features', 'sicar-importados'],
-    queryFn: () => api.getFeatures('sicar-importados'),
-  });
-
-  const territoriesQuery = useQuery({
-    queryKey: ['territories-atlas-jump'],
-    queryFn: () => api.getTerritories({pageSize: 100}),
-  });
-
-  // Geodesic measurement result (Turf.js WGS84 ellipsoid)
-  const measurementResult = useMemo(() => {
-    if (measurePoints.length < 2) return null;
-    if (measureMode === 'distance') {
-      const line = turf.lineString(measurePoints);
-      const km = turf.length(line, {units: 'kilometers'});
-      return {label: 'Distância geodésica', value: `${formatNumberPtBr(km, 2)} km`};
-    }
-    if (measureMode === 'area' && measurePoints.length >= 3) {
-      const closed = [...measurePoints, measurePoints[0]];
-      const poly = turf.polygon([closed]);
-      const ha = turf.area(poly) / 10_000;
-      return {label: 'Área geodésica (WGS84)', value: formatHa(ha, 2)};
-    }
-    return null;
-  }, [measureMode, measurePoints]);
-
-  // Initialize MapLibre GL JS
+  // Fetch metadata & territories
   useEffect(() => {
-    if (!mapContainerRef.current) return;
+    let active = true;
+    Promise.all([terraCarApi.getLayers(), terraCarApi.getTerritories()])
+      .then(([layerRes, terrRes]) => {
+        if (!active) return;
+        setLayers(layerRes.layers);
+        setTerritories(terrRes.territories);
+      })
+      .catch((err) => {
+        if (active) setMapError(err instanceof Error ? err.message : 'Falha ao carregar camadas.');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-    const initialLng = Number(searchParams.get('lng')) || -42.85;
-    const initialLat = Number(searchParams.get('lat')) || -22.25;
-    const initialZoom = Number(searchParams.get('z')) || 7.2;
+  // Initialize MapLibre GL JS with OpenFreeMap open vector style + Terra CAR official IBGE layers
+  useEffect(() => {
+    if (viewMode !== 'mapa' || !mapContainerRef.current) return;
 
-    const styleUrl = prefs.lowDataMode
-      ? FALLBACK_VECTOR_STYLE
-      : prefs.theme === 'dark'
-        ? import.meta.env.VITE_MAP_DARK_STYLE_URL || 'https://tiles.openfreemap.org/styles/dark'
-        : import.meta.env.VITE_MAP_STYLE_URL || 'https://tiles.openfreemap.org/styles/positron';
-
-    const map = new maplibregl.Map({
-      container: mapContainerRef.current,
-      style: styleUrl,
-      center: [initialLng, initialLat],
-      zoom: initialZoom,
-      attributionControl: {compact: true},
-    });
-
-    map.addControl(new maplibregl.NavigationControl({showCompass: true}), 'top-right');
-    map.addControl(new maplibregl.ScaleControl({maxWidth: 120, unit: 'metric'}), 'bottom-right');
-
-    map.on('load', () => {
-      setMapReady(true);
-    });
-
-    map.on('error', () => {
-      // If external basemap style fails offline, gracefully fall back to offline vector canvas
-      if (!map.isStyleLoaded()) {
-        map.setStyle(FALLBACK_VECTOR_STYLE);
-      }
-    });
-
-    map.on('click', (e: maplibregl.MapMouseEvent) => {
-      if (measureModeRef.current !== 'off') {
-        setMeasurePoints((prev) => [...prev, [Number(e.lngLat.lng.toFixed(5)), Number(e.lngLat.lat.toFixed(5))]]);
-        return;
-      }
-
-      const clickableLayers = ['demo-imoveis-fill', 'sicar-import-fill', 'rj-mun-fill', 'br-uf-fill'].filter((id) =>
-        map.getLayer(id)
-      );
-      if (clickableLayers.length === 0) return;
-
-      const hits = map.queryRenderedFeatures(e.point, {layers: clickableLayers});
-      if (hits.length > 0) {
-        setSelectedFeature(hits[0].properties as Record<string, unknown>);
-      }
-    });
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: mapContainerRef.current,
+        style: 'https://tiles.openfreemap.org/styles/positron',
+        center: [-42.65, -22.35], // Rio de Janeiro Pilot Territory
+        zoom: 7.2,
+        pitch: 0,
+        attributionControl: false,
+      });
+    } catch {
+      setMapError('WebGL indisponível para o mapa interativo. Utilize a visualização tabular acessível.');
+      return;
+    }
 
     mapRef.current = map;
+    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
+    map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
+    map.addControl(
+      new maplibregl.AttributionControl({
+        compact: true,
+        customAttribution: 'IBGE Malhas v3 & PAM · OpenFreeMap / OSM · Terra CAR',
+      }),
+      'bottom-right',
+    );
+
+    map.on('load', async () => {
+      try {
+        const [ufFc, rjFc, demoFc] = await Promise.all([
+          terraCarApi.getFeatures('uf_limites'),
+          terraCarApi.getFeatures('rj_municipios'),
+          terraCarApi.getFeatures('car_demo_parcelas'),
+        ]);
+
+        // 1. Official IBGE 27 UFs
+        map.addSource('uf_limites', { type: 'geojson', data: ufFc as any });
+        map.addLayer({
+          id: 'uf_limites-fill',
+          type: 'fill',
+          source: 'uf_limites',
+          paint: {
+            'fill-color': '#789263',
+            'fill-opacity': 0.16,
+          },
+        });
+        map.addLayer({
+          id: 'uf_limites-line',
+          type: 'line',
+          source: 'uf_limites',
+          paint: {
+            'line-color': '#344F3C',
+            'line-width': 1.2,
+          },
+        });
+
+        // 2. Official IBGE 92 Rio de Janeiro Pilot Municipalities (choropleth by harvestedAreaHa2023)
+        map.addSource('rj_municipios', { type: 'geojson', data: rjFc as any });
+        map.addLayer({
+          id: 'rj_municipios-fill',
+          type: 'fill',
+          source: 'rj_municipios',
+          paint: {
+            'fill-color': [
+              'case',
+              ['==', ['get', 'harvestedAreaHa2023'], null],
+              '#DFE9D4',
+              [
+                'interpolate',
+                ['linear'],
+                ['coalesce', ['get', 'harvestedAreaHa2023'], 0],
+                0, '#DFE9D4',
+                500, '#9EC788',
+                3000, '#4E9A54',
+                15000, '#004D32',
+              ],
+            ],
+            'fill-opacity': 0.72,
+          },
+        });
+        map.addLayer({
+          id: 'rj_municipios-line',
+          type: 'line',
+          source: 'rj_municipios',
+          paint: {
+            'line-color': '#142D28',
+            'line-width': 0.9,
+          },
+        });
+
+        // 3. Demonstration CAR Schema Polygons (Explicitly marked Demonstration)
+        map.addSource('car_demo_parcelas', { type: 'geojson', data: demoFc as any });
+        map.addLayer({
+          id: 'car_demo_parcelas-fill',
+          type: 'fill',
+          source: 'car_demo_parcelas',
+          paint: {
+            'fill-color': '#C5F64A',
+            'fill-opacity': 0.55,
+          },
+        });
+        map.addLayer({
+          id: 'car_demo_parcelas-line',
+          type: 'line',
+          source: 'car_demo_parcelas',
+          paint: {
+            'line-color': '#142D28',
+            'line-width': 1.8,
+          },
+        });
+
+        // Measurement line source
+        map.addSource('measure-line', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] },
+        });
+        map.addLayer({
+          id: 'measure-line-layer',
+          type: 'line',
+          source: 'measure-line',
+          paint: { 'line-color': '#FFB43B', 'line-width': 3, 'line-dasharray': [2, 1] },
+        });
+
+        // Interactive click inspection
+        map.on('click', (e: maplibregl.MapMouseEvent) => {
+          if (measureModeRef.current) {
+            setMeasurePoints((prev) => [...prev, [Number(e.lngLat.lng.toFixed(5)), Number(e.lngLat.lat.toFixed(5))]]);
+            return;
+          }
+          const hits = map.queryRenderedFeatures(e.point, {
+            layers: ['car_demo_parcelas-fill', 'rj_municipios-fill', 'uf_limites-fill'].filter((id) =>
+              Boolean(map.getLayer(id)),
+            ),
+          });
+          if (hits.length > 0) {
+            const props = hits[0].properties || {};
+            setSelectedFeature({
+              ...props,
+              clickedLon: Number(e.lngLat.lng.toFixed(4)),
+              clickedLat: Number(e.lngLat.lat.toFixed(4)),
+            });
+            if (props.ibgeCode && props.name) {
+              setSelectedTerritory(String(props.ibgeCode), String(props.name));
+              setSearchParams({ territory: String(props.ibgeCode) }, { replace: true });
+            }
+          }
+        });
+
+        ['car_demo_parcelas-fill', 'rj_municipios-fill', 'uf_limites-fill'].forEach((lid) => {
+          map.on('mouseenter', lid, () => {
+            map.getCanvas().style.cursor = measureModeRef.current ? 'crosshair' : 'pointer';
+          });
+          map.on('mouseleave', lid, () => {
+            map.getCanvas().style.cursor = '';
+          });
+        });
+
+        setMapReady(true);
+      } catch (err) {
+        setMapError(err instanceof Error ? err.message : 'Erro ao carregar feições no mapa.');
+      }
+    });
+
     return () => {
-      setMapReady(false);
       map.remove();
       mapRef.current = null;
+      setMapReady(false);
     };
-  }, [prefs.theme, prefs.lowDataMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode]);
 
-  // Synchronize GeoJSON sources and choropleth styling
+  // Sync layer visibility & opacity to MapLibre
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    const currentData = activeLayer === 'rj-municipios' ? rjGeoQuery.data : brGeoQuery.data;
-    if (!currentData) return;
-
-    const stops = METRIC_LABELS[metric].stops;
-    const fillColorExpr: maplibregl.ExpressionSpecification = [
-      'interpolate',
-      ['linear'],
-      ['coalesce', ['to-number', ['get', metric]], 0],
-      ...stops.flatMap(([v, color]) => [v, color]),
-    ] as unknown as maplibregl.ExpressionSpecification;
-
-    // Remove older layers cleanly
-    for (const lid of [
-      'rj-mun-fill',
-      'rj-mun-line',
-      'br-uf-fill',
-      'br-uf-line',
-      'demo-imoveis-fill',
-      'demo-imoveis-line',
-      'sicar-import-fill',
-      'sicar-import-line',
-    ]) {
-      if (map.getLayer(lid)) map.removeLayer(lid);
-    }
-
-    const primarySourceId = activeLayer === 'rj-municipios' ? 'rj-mun-src' : 'br-uf-src';
-    const fillId = activeLayer === 'rj-municipios' ? 'rj-mun-fill' : 'br-uf-fill';
-    const lineId = activeLayer === 'rj-municipios' ? 'rj-mun-line' : 'br-uf-line';
-
-    if (map.getSource(primarySourceId)) {
-      (map.getSource(primarySourceId) as maplibregl.GeoJSONSource).setData(
-        currentData as unknown as GeoJSON.FeatureCollection
-      );
-    } else {
-      map.addSource(primarySourceId, {
-        type: 'geojson',
-        data: currentData as unknown as GeoJSON.FeatureCollection,
-      });
-    }
-
-    map.addLayer({
-      id: fillId,
-      type: 'fill',
-      source: primarySourceId,
-      paint: {
-        'fill-color': fillColorExpr,
-        'fill-opacity': fillOpacity,
-      },
-    });
-
-    map.addLayer({
-      id: lineId,
-      type: 'line',
-      source: primarySourceId,
-      paint: {
-        'line-color': prefs.theme === 'dark' ? '#C5F64A' : '#171A17',
-        'line-width': activeLayer === 'rj-municipios' ? 0.9 : 1.1,
-        'line-opacity': 0.55,
-      },
-    });
-
-    // Optional Opt-in Demo Polygons (clearly distinct Amber/Sol border)
-    if (showDemoPolygons && demoGeoQuery.data) {
-      if (map.getSource('demo-src')) {
-        (map.getSource('demo-src') as maplibregl.GeoJSONSource).setData(
-          demoGeoQuery.data as unknown as GeoJSON.FeatureCollection
-        );
-      } else {
-        map.addSource('demo-src', {
-          type: 'geojson',
-          data: demoGeoQuery.data as unknown as GeoJSON.FeatureCollection,
-        });
+    (['rj_municipios', 'uf_limites', 'car_demo_parcelas', 'imported_user_geojson'] as const).forEach((lid) => {
+      const vis = layerVisibility[lid] ? 'visible' : 'none';
+      const op = layerOpacity[lid] ?? 0.7;
+      if (map.getLayer(`${lid}-fill`)) {
+        map.setLayoutProperty(`${lid}-fill`, 'visibility', vis);
+        map.setPaintProperty(`${lid}-fill`, 'fill-opacity', op);
       }
-      map.addLayer({
-        id: 'demo-imoveis-fill',
-        type: 'fill',
-        source: 'demo-src',
-        paint: {
-          'fill-color': '#FFB43B',
-          'fill-opacity': 0.55,
-        },
-      });
-      map.addLayer({
-        id: 'demo-imoveis-line',
-        type: 'line',
-        source: 'demo-src',
-        paint: {
-          'line-color': '#8A4B08',
-          'line-width': 1.8,
-        },
-      });
-    }
-
-    // Manually imported SICAR GeoJSON features
-    if (sicarImportedQuery.data && sicarImportedQuery.data.features.length > 0) {
-      if (map.getSource('sicar-import-src')) {
-        (map.getSource('sicar-import-src') as maplibregl.GeoJSONSource).setData(
-          sicarImportedQuery.data as unknown as GeoJSON.FeatureCollection
-        );
-      } else {
-        map.addSource('sicar-import-src', {
-          type: 'geojson',
-          data: sicarImportedQuery.data as unknown as GeoJSON.FeatureCollection,
-        });
+      if (map.getLayer(`${lid}-line`)) {
+        map.setLayoutProperty(`${lid}-line`, 'visibility', vis);
       }
-      map.addLayer({
-        id: 'sicar-import-fill',
-        type: 'fill',
-        source: 'sicar-import-src',
-        paint: {'fill-color': '#C5F64A', 'fill-opacity': 0.6},
-      });
-      map.addLayer({
-        id: 'sicar-import-line',
-        type: 'line',
-        source: 'sicar-import-src',
-        paint: {'line-color': '#004D32', 'line-width': 2},
-      });
-    }
-  }, [
-    mapReady,
-    activeLayer,
-    metric,
-    fillOpacity,
-    showDemoPolygons,
-    rjGeoQuery.data,
-    brGeoQuery.data,
-    demoGeoQuery.data,
-    sicarImportedQuery.data,
-    prefs.theme,
-  ]);
+    });
+  }, [layerVisibility, layerOpacity, mapReady]);
 
-  // Draw measurement vertices & lines on map
+  // Sync measurement line
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-
-    const features: GeoJSON.Feature[] = measurePoints.map((pt, i) => ({
-      type: 'Feature',
-      properties: {idx: i + 1},
-      geometry: {type: 'Point', coordinates: pt},
-    }));
+    const src = map.getSource('measure-line') as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
     if (measurePoints.length >= 2) {
-      features.push({
-        type: 'Feature',
-        properties: {},
-        geometry:
-          measureMode === 'area' && measurePoints.length >= 3
-            ? {type: 'Polygon', coordinates: [[...measurePoints, measurePoints[0]]]}
-            : {type: 'LineString', coordinates: measurePoints},
-      });
-    }
-
-    const fc: GeoJSON.FeatureCollection = {type: 'FeatureCollection', features};
-    if (map.getSource('measure-src')) {
-      (map.getSource('measure-src') as maplibregl.GeoJSONSource).setData(fc);
-    } else {
-      map.addSource('measure-src', {type: 'geojson', data: fc});
-      map.addLayer({
-        id: 'measure-fill',
-        type: 'fill',
-        source: 'measure-src',
-        filter: ['==', '$type', 'Polygon'],
-        paint: {'fill-color': '#C5F64A', 'fill-opacity': 0.35},
-      });
-      map.addLayer({
-        id: 'measure-line',
-        type: 'line',
-        source: 'measure-src',
-        paint: {'line-color': '#171A17', 'line-width': 2.5, 'line-dasharray': [2, 2]},
-      });
-      map.addLayer({
-        id: 'measure-pts',
-        type: 'circle',
-        source: 'measure-src',
-        filter: ['==', '$type', 'Point'],
-        paint: {
-          'circle-radius': 5,
-          'circle-color': '#C5F64A',
-          'circle-stroke-color': '#004D32',
-          'circle-stroke-width': 2,
-        },
-      });
-    }
-  }, [measurePoints, measureMode, mapReady]);
-
-  // Handle deep-link ?territory=...
-  useEffect(() => {
-    const tParam = searchParams.get('territory');
-    if (!tParam || !mapReady || !territoriesQuery.data || !mapRef.current) return;
-    const found = territoriesQuery.data.items.find((t) => t.id === tParam || t.codigoIbge === tParam);
-    if (!found) return;
-
-    if (found.nivel === 'uf' && found.codigoIbge !== '33') {
-      setActiveLayer('br-ufs');
-    } else if (found.nivel === 'municipio') {
-      setActiveLayer('rj-municipios');
-    }
-
-    if (found.bbox) {
-      mapRef.current.fitBounds(
-        [
-          [found.bbox[0], found.bbox[1]],
-          [found.bbox[2], found.bbox[3]],
+      src.setData({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: {},
+            geometry: { type: 'LineString', coordinates: measurePoints },
+          },
         ],
-        {padding: 64, duration: prefs.reduceMotion ? 0 : 900}
-      );
-      setSelectedFeature(found as unknown as Record<string, unknown>);
+      });
+    } else {
+      src.setData({ type: 'FeatureCollection', features: [] });
     }
-  }, [searchParams, mapReady, territoriesQuery.data, prefs.reduceMotion]);
+  }, [measurePoints, mapReady]);
 
-  const flyToPreset = (layer: 'rj-municipios' | 'br-ufs', center: [number, number], zoom: number) => {
-    setActiveLayer(layer);
-    mapRef.current?.flyTo({
-      center,
-      zoom,
-      duration: prefs.reduceMotion ? 0 : 950,
+  // Fly to URL ?territory= on load
+  useEffect(() => {
+    const tid = searchParams.get('territory');
+    if (!tid || !mapReady || territories.length === 0) return;
+    const found = territories.find((t) => t.ibgeCode === tid || t.id === tid);
+    if (found && mapRef.current) {
+      mapRef.current.flyTo({
+        center: found.centroid,
+        zoom: found.level === 'municipio' ? 9.8 : found.ibgeCode === '33' ? 7.3 : 5.4,
+        duration: 900,
+      });
+    }
+  }, [searchParams, mapReady, territories]);
+
+  const filteredTerritories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return territories.filter((t) => t.isPilot).slice(0, 12);
+    return territories
+      .filter(
+        (t) =>
+          t.name.toLowerCase().includes(q) ||
+          t.ibgeCode.startsWith(q) ||
+          (t.uf && t.uf.toLowerCase() === q) ||
+          (t.mesoregion && t.mesoregion.toLowerCase().includes(q)),
+      )
+      .slice(0, 16);
+  }, [territories, searchQuery]);
+
+  const totalMeasuredKm = useMemo(() => {
+    let sum = 0;
+    for (let i = 1; i < measurePoints.length; i++) {
+      sum += haversineKm(measurePoints[i - 1], measurePoints[i]);
+    }
+    return sum;
+  }, [measurePoints]);
+
+  const flyToTerritory = (t: TerritoryRecord) => {
+    setSelectedTerritory(t.ibgeCode, t.name);
+    setSearchParams({ territory: t.ibgeCode });
+    setSelectedFeature({
+      ibgeCode: t.ibgeCode,
+      name: t.name,
+      uf: t.uf,
+      region: t.region,
+      mesoregion: t.mesoregion,
+      biomePrimary: t.biomePrimary,
+      areaKm2: t.areaKm2,
+      areaHa: t.areaHa,
+      harvestedAreaHa2023: t.harvestedAreaHa2023,
+      classification: t.classification,
     });
+    if (mapRef.current) {
+      mapRef.current.flyTo({
+        center: t.centroid,
+        zoom: t.level === 'municipio' ? 10 : 6.4,
+        duration: 900,
+      });
+    }
   };
 
-  const handleShareExtent = () => {
-    const map = mapRef.current;
-    if (!map) return;
-    const c = map.getCenter();
-    const z = map.getZoom();
-    const next = new URLSearchParams(searchParams);
-    next.set('lat', c.lat.toFixed(4));
-    next.set('lng', c.lng.toFixed(4));
-    next.set('z', z.toFixed(2));
-    setSearchParams(next, {replace: true});
-    const fullUrl = `${window.location.origin}/atlas?${next.toString()}`;
-    void navigator.clipboard?.writeText(fullUrl);
-    setShareCopied(true);
-    setTimeout(() => setShareCopied(false), 2200);
+  const handleImportGeoJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setStatusMessage('Arquivo excede o limite de 2 MB no Modo A.');
+      return;
+    }
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await terraCarApi.importGeoJson(parsed);
+      setStatusMessage(
+        `Camada importada com ${res.acceptedCount} feições (${res.geodesicAreaTotalHa.toLocaleString('pt-BR')} ha geodésicos). ${res.privacyNote}`,
+      );
+      const [layerRes, fc] = await Promise.all([
+        terraCarApi.getLayers(),
+        terraCarApi.getFeatures('imported_user_geojson'),
+      ]);
+      setLayers(layerRes.layers);
+      const map = mapRef.current;
+      if (map && mapReady) {
+        if (map.getSource('imported_user_geojson')) {
+          (map.getSource('imported_user_geojson') as maplibregl.GeoJSONSource).setData(fc as any);
+        } else {
+          map.addSource('imported_user_geojson', { type: 'geojson', data: fc as any });
+          map.addLayer({
+            id: 'imported_user_geojson-fill',
+            type: 'fill',
+            source: 'imported_user_geojson',
+            paint: { 'fill-color': '#FFB43B', 'fill-opacity': 0.5 },
+          });
+          map.addLayer({
+            id: 'imported_user_geojson-line',
+            type: 'line',
+            source: 'imported_user_geojson',
+            paint: { 'line-color': '#142D28', 'line-width': 2 },
+          });
+        }
+      }
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'Erro ao validar arquivo GeoJSON.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
-  const handleExportVisibleBbox = async () => {
-    const map = mapRef.current;
-    if (!map) return;
-    const b = map.getBounds();
-    const bboxStr = `${b.getWest().toFixed(4)},${b.getSouth().toFixed(4)},${b.getEast().toFixed(4)},${b.getNorth().toFixed(4)}`;
-    const targetLayer = showDemoPolygons ? 'demo-imoveis-rj' : activeLayer;
-    const data = await api.getFeatures(targetLayer, bboxStr);
-    const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/geo+json'});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `terra-car-atlas-recorte-${targetLayer}.geojson`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleExportCurrentGeoJson = async () => {
+    try {
+      const exp = await terraCarApi.createExport('geojson', {
+        dataset: 'municipios_rj',
+        operator: 'AND',
+        page: 1,
+        pageSize: 100,
+      });
+      window.location.href = exp.downloadUrl;
+      setStatusMessage(`Exportação GeoJSON pronta (${exp.recordCount} feições, ${(exp.byteLength / 1024).toFixed(1)} KB).`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'Falha na exportação.');
+    }
   };
 
-  const selectedId = String(selectedFeature?.id || selectedFeature?.codigoIbge || selectedFeature?.codigoDemo || '');
+  const handleCopyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setStatusMessage('Link compartilhável da visão cartográfica copiado.');
+    } catch {
+      setStatusMessage('Não foi possível copiar automaticamente; copie o endereço na barra do navegador.');
+    }
+  };
 
   return (
-    <div className="relative w-full h-[calc(100vh-3.5rem-3.5rem)] lg:h-[calc(100vh-3.5rem)] overflow-hidden bg-[var(--bg)]">
-      {/* Full-bleed MapLibre GL JS Canvas */}
-      <div ref={mapContainerRef} className="w-full h-full" aria-label="Mapa interativo do Atlas Terra CAR" />
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      {/* Module Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[#171A17]/12">
+        <div>
+          <div className="text-xs font-mono-data text-[#004D32]">
+            Módulo 01 · Exploração Geoespacial · EPSG:4326 / Web Mercator
+          </div>
+          <h1 className="headline-section text-[#142D28] mt-1">Atlas Territorial</h1>
+          <p className="text-sm text-[#434E46] mt-1 max-w-2xl">
+            Cartografia interativa com malha oficial IBGE (Brasil e 92 municípios do território piloto Rio de Janeiro) e camadas demonstrativas do esquema CAR.
+          </p>
+        </div>
 
-      {/* Mobile & Desktop Toggle for Layer Drawer */}
-      <button
-        type="button"
-        onClick={() => setPanelOpen((v) => !v)}
-        className="absolute top-3 left-3 z-20 inline-flex items-center gap-2 bg-[var(--surface)] border border-[var(--border-strong)] px-3.5 py-2 text-xs font-semibold min-h-[40px]"
-      >
-        <SlidersHorizontal className="w-4 h-4" />
-        <span>{panelOpen ? 'Ocultar painel' : 'Camadas e ferramentas'}</span>
-      </button>
-
-      {/* Left Control & Layer Panel */}
-      {(
-        <aside
-          aria-label="Controles do Atlas"
-          hidden={!panelOpen}
-          className="absolute top-14 left-3 z-20 w-[calc(100vw-1.5rem)] max-w-xs max-h-[calc(100%-5.5rem)] overflow-y-auto bg-[var(--surface)] border border-[var(--border-strong)] p-4 space-y-4"
-        >
-          <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
-            <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-[#004D32] dark:text-[#C5F64A]" />
-              <h1 className="font-display font-bold text-sm">Atlas Territorial</h1>
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex border border-[#171A17]/20 bg-[#FFFFFF]">
             <button
               type="button"
-              onClick={() => setPanelOpen(false)}
-              aria-label="Fechar painel"
-              className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              onClick={() => setViewMode('mapa')}
+              className={`px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                viewMode === 'mapa' ? 'bg-[#142D28] text-[#E8EAE2]' : 'text-[#434E46] hover:bg-[#DFE9D4]/50'
+              }`}
             >
-              <X className="w-4 h-4" />
+              Mapa interativo
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('tabela')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                viewMode === 'tabela' ? 'bg-[#142D28] text-[#E8EAE2]' : 'text-[#434E46] hover:bg-[#DFE9D4]/50'
+              }`}
+            >
+              <Table className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Alternativa tabular</span>
             </button>
           </div>
 
-          <CarAtlasPanel map={mapReady ? mapRef.current : null} stopMeasurement={() => setMeasureMode('off')} />
+          <button
+            type="button"
+            onClick={handleExportCurrentGeoJson}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#142D28] text-[#E8EAE2] hover:bg-[#004D32] transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Exportar GeoJSON</span>
+          </button>
 
-          {/* Quick Spatial Navigation */}
+          <button
+            type="button"
+            onClick={handleCopyShareLink}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#171A17]/20 bg-[#FFFFFF] hover:bg-[#DFE9D4]/50 cursor-pointer"
+          >
+            <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Compartilhar vista</span>
+          </button>
+        </div>
+      </div>
+
+      {statusMessage && (
+        <div role="status" className="mt-4 p-3 bg-[#DFE9D4]/70 border border-[#004D32]/25 text-xs text-[#142D28] flex items-center justify-between gap-4">
+          <span>{statusMessage}</span>
+          <button type="button" onClick={() => setStatusMessage(null)} className="font-semibold underline cursor-pointer">
+            Fechar
+          </button>
+        </div>
+      )}
+
+      {/* Main Split Workspace: Controls Rail + Map Viewport */}
+      <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Analytical Control Rail */}
+        <aside className="lg:col-span-4 space-y-6 bg-[#FFFFFF] border border-[#171A17]/12 p-5">
+          {/* Territory Search */}
           <div>
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">Escala e enquadramento</p>
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <label htmlFor="atlas-search" className="block text-xs font-semibold text-[#171A17]">
+              Buscar território (UF, município RJ ou código IBGE)
+            </label>
+            <div className="mt-1.5 relative">
+              <Search className="w-4 h-4 text-[#5C6860] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <input
+                id="atlas-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Ex.: Campos dos Goytacazes, 3301009, MG..."
+                className="w-full pl-9 pr-3 py-2 text-sm bg-[#F6F6F0] border border-[#171A17]/20 text-[#171A17]"
+              />
+            </div>
+
+            {/* Quick Scale Presets */}
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
               <button
                 type="button"
-                onClick={() => flyToPreset('rj-municipios', [-42.85, -22.25], 7.3)}
-                className={`px-2.5 py-2 text-xs font-semibold border text-left ${
-                  activeLayer === 'rj-municipios'
-                    ? 'bg-[#004D32] text-[#C5F64A] border-[#004D32]'
-                    : 'border-[var(--border)] hover:border-[var(--border-strong)]'
-                }`}
-              >
-                Piloto RJ (92 mun.)
-              </button>
-              <button
-                type="button"
-                onClick={() => flyToPreset('br-ufs', [-52.0, -14.5], 3.5)}
-                className={`px-2.5 py-2 text-xs font-semibold border text-left ${
-                  activeLayer === 'br-ufs'
-                    ? 'bg-[#004D32] text-[#C5F64A] border-[#004D32]'
-                    : 'border-[var(--border)] hover:border-[var(--border-strong)]'
-                }`}
+                onClick={() => mapRef.current?.flyTo({ center: [-51.9, -14.2], zoom: 3.6, duration: 850 })}
+                className="px-2.5 py-1 text-xs font-medium bg-[#F6F6F0] border border-[#171A17]/15 hover:bg-[#DFE9D4] cursor-pointer"
               >
                 Brasil (27 UFs)
               </button>
               <button
                 type="button"
-                onClick={() => flyToPreset('rj-municipios', [-43.17, -22.51], 10.2)}
-                className="px-2.5 py-1.5 text-[11px] border border-[var(--border)] hover:border-[var(--border-strong)] text-left"
+                onClick={() => mapRef.current?.flyTo({ center: [-42.65, -22.35], zoom: 7.2, duration: 850 })}
+                className="px-2.5 py-1 text-xs font-medium bg-[#DFE9D4] border border-[#004D32]/30 text-[#004D32] hover:bg-[#C5F64A]/40 cursor-pointer"
               >
-                Petrópolis · RJ
+                Piloto RJ (92 mun.)
               </button>
               <button
                 type="button"
-                onClick={() => flyToPreset('rj-municipios', [-41.32, -21.75], 9.4)}
-                className="px-2.5 py-1.5 text-[11px] border border-[var(--border)] hover:border-[var(--border-strong)] text-left"
+                onClick={() => {
+                  const next = !isTilted;
+                  setIsTilted(next);
+                  mapRef.current?.easeTo({ pitch: next ? 48 : 0, bearing: next ? -18 : 0, duration: 700 });
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border cursor-pointer ${
+                  isTilted ? 'bg-[#142D28] text-[#C5F64A] border-[#142D28]' : 'bg-[#F6F6F0] border-[#171A17]/15'
+                }`}
               >
-                Campos · RJ
+                <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{isTilted ? 'Vista 2D plana' : 'Perspectiva inclinada'}</span>
               </button>
             </div>
-          </div>
 
-          {/* Choropleth Variable */}
-          <div>
-            <label htmlFor="atlas-metric" className="block font-mono text-[11px] text-[var(--text-muted)]">
-              Variável coroplética (IBGE Oficial)
-            </label>
-            <select
-              id="atlas-metric"
-              value={metric}
-              onChange={(e) => setMetric(e.target.value as ChoroplethMetric)}
-              className="mt-1.5 w-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-xs font-medium"
-            >
-              {Object.entries(METRIC_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v.label}
-                </option>
+            <ul className="mt-3 max-h-44 overflow-y-auto divide-y divide-[#171A17]/8 border-y border-[#171A17]/10">
+              {filteredTerritories.map((t) => (
+                <li key={t.id} className="flex items-center justify-between gap-2 py-2 px-1 hover:bg-[#F6F6F0]">
+                  <button
+                    type="button"
+                    onClick={() => flyToTerritory(t)}
+                    className="text-left flex-1 cursor-pointer"
+                  >
+                    <div className="text-xs font-semibold text-[#171A17]">
+                      {t.name} {t.uf ? `(${t.uf})` : ''}
+                    </div>
+                    <div className="text-[11px] font-mono-data text-[#5C6860]">
+                      IBGE {t.ibgeCode} · {t.areaHa.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} ha
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleFavorite(t.ibgeCode)}
+                    aria-label={favorites.includes(t.ibgeCode) ? `Remover ${t.name} dos favoritos` : `Favoritar ${t.name}`}
+                    className="p-1.5 text-[#5C6860] hover:text-[#004D32] cursor-pointer"
+                  >
+                    <Star
+                      className={`w-3.5 h-3.5 ${favorites.includes(t.ibgeCode) ? 'fill-[#FFB43B] text-[#FFB43B]' : ''}`}
+                    />
+                  </button>
+                </li>
               ))}
-            </select>
+            </ul>
+          </div>
 
-            {/* Dynamic Color Legend */}
-            <div className="mt-2.5">
-              <div className="grid grid-cols-5 h-2.5 border border-[var(--border)]">
-                {METRIC_LABELS[metric].stops.map(([val, color]) => (
-                  <div key={val} style={{backgroundColor: color}} title={`${val} ${METRIC_LABELS[metric].unit}`} />
-                ))}
-              </div>
-              <div className="mt-1 flex justify-between font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
-                <span>{formatNumberPtBr(METRIC_LABELS[metric].stops[0][0])}</span>
-                <span>
-                  {formatNumberPtBr(METRIC_LABELS[metric].stops[4][0])} {METRIC_LABELS[metric].unit}
-                </span>
-              </div>
+          {/* Layer Management & Opacity Controls */}
+          <div className="pt-4 border-t border-[#171A17]/12">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-semibold text-[#171A17] inline-flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#004D32]" aria-hidden="true" />
+                <span>Camadas e opacidade</span>
+              </h2>
+              <span className="text-[11px] text-[#5C6860]">{layers.length} camadas</span>
+            </div>
+
+            <div className="mt-3 space-y-4">
+              {layers.map((layer) => {
+                const visible = layerVisibility[layer.id] ?? layer.defaultVisible;
+                const opacity = layerOpacity[layer.id] ?? layer.defaultOpacity;
+                return (
+                  <div key={layer.id} className="space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <label className="flex items-start gap-2 text-xs text-[#171A17] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={visible}
+                          onChange={(e) =>
+                            setLayerVisibility((prev) => ({ ...prev, [layer.id]: e.target.checked }))
+                          }
+                          className="mt-0.5 accent-[#004D32]"
+                        />
+                        <span>
+                          <span className="font-semibold block">{layer.name}</span>
+                          <span className="text-[11px] text-[#5C6860]">
+                            <ClassificationText classification={layer.classification} /> · {layer.featureCount} feições
+                          </span>
+                        </span>
+                      </label>
+                      <span
+                        className="w-3.5 h-3.5 mt-0.5 shrink-0 border border-[#171A17]/20"
+                        style={{ backgroundColor: layer.color }}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    {visible && (
+                      <div className="pl-5 flex items-center gap-2">
+                        <span className="text-[11px] text-[#5C6860]">Opacidade</span>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={1}
+                          step={0.05}
+                          value={opacity}
+                          aria-label={`Opacidade de ${layer.name}`}
+                          onChange={(e) =>
+                            setLayerOpacity((prev) => ({ ...prev, [layer.id]: Number(e.target.value) }))
+                          }
+                          className="flex-1 accent-[#004D32]"
+                        />
+                        <span className="text-[11px] font-mono-data tabular-nums w-8 text-right">
+                          {Math.round(opacity * 100)}%
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          {/* Opacity Slider */}
-          <div>
-            <div className="flex justify-between font-mono text-[11px] text-[var(--text-muted)]">
-              <label htmlFor="atlas-opacity">Opacidade da camada</label>
-              <span className="tabular-nums">{Math.round(fillOpacity * 100)}%</span>
+          {/* Spatial Measurement & Lawful Manual SICAR GeoJSON Import */}
+          <div className="pt-4 border-t border-[#171A17]/12 space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMeasureMode((v) => !v);
+                  if (measureMode) setMeasurePoints([]);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border cursor-pointer ${
+                  measureMode
+                    ? 'bg-[#FFB43B] text-[#142D28] border-[#142D28]'
+                    : 'bg-[#F6F6F0] text-[#171A17] border-[#171A17]/20 hover:bg-[#DFE9D4]'
+                }`}
+              >
+                <Ruler className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{measureMode ? 'Encerrar medição' : 'Medir distância geodésica'}</span>
+              </button>
+
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#F6F6F0] border border-[#171A17]/20 hover:bg-[#DFE9D4] cursor-pointer">
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Importar GeoJSON SICAR</span>
+                <input
+                  type="file"
+                  accept=".geojson,.json,application/geo+json"
+                  onChange={handleImportGeoJson}
+                  className="sr-only"
+                />
+              </label>
             </div>
-            <input
-              id="atlas-opacity"
-              type="range"
-              min={0.15}
-              max={0.95}
-              step={0.05}
-              value={fillOpacity}
-              onChange={(e) => setFillOpacity(Number(e.target.value))}
-              className="mt-1 w-full accent-[#004D32]"
-            />
-          </div>
 
-          {/* Explicit Opt-in Synthetic Demo Layer */}
-          <div className="border-t border-[var(--border)] pt-3">
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showDemoPolygons}
-                onChange={(e) => {
-                  setShowDemoPolygons(e.target.checked);
-                  if (e.target.checked) {
-                    flyToPreset('rj-municipios', [-43.15, -22.45], 9.2);
-                  }
-                }}
-                className="mt-0.5 accent-[#8A4B08]"
-              />
-              <span className="text-xs">
-                <strong className="block font-semibold text-[#8A4B08] dark:text-[#FFB43B]">
-                  Polígonos Demonstrativos (Sintético)
-                </strong>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  64 polígonos fictícios em 5 municípios do RJ para teste de inspeção de RL/APP (NÃO OFICIAL).
-                </span>
-              </span>
-            </label>
+            {measureMode && (
+              <div className="p-3 bg-[#F6F6F0] border border-[#171A17]/15 text-xs">
+                <div className="font-semibold text-[#142D28]">
+                  Distância geodésica (Haversine WGS 84):{' '}
+                  <span className="font-mono-data tabular-nums">{totalMeasuredKm.toFixed(2)} km</span>
+                </div>
+                <p className="text-[#5C6860] mt-1">
+                  Clique em dois ou mais pontos no mapa ({measurePoints.length} vértices marcados).
+                </p>
+                {measurePoints.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMeasurePoints([])}
+                    className="mt-1.5 text-[#004D32] font-medium underline cursor-pointer"
+                  >
+                    Limpar pontos
+                  </button>
+                )}
+              </div>
+            )}
           </div>
+          <QueryClientProvider client={carClient}>
+            <CarAtlasPanel map={mapReady ? mapRef.current : null} stopMeasurement={() => {
+              setMeasureMode(false);
+              setMeasurePoints([]);
+            }} />
+          </QueryClientProvider>
+        </aside>
 
-          {/* Geodesic Measurement Tool */}
-          <div className="border-t border-[var(--border)] pt-3">
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">Medição geodésica (WGS84 / Turf.js)</p>
-            <div className="mt-2 flex gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setMeasurePoints([]);
-                  setMeasureMode((m) => (m === 'distance' ? 'off' : 'distance'));
-                }}
-                className={`flex-1 inline-flex items-center justify-center gap-1 py-2 text-xs font-medium border ${
-                  measureMode === 'distance'
-                    ? 'bg-[#004D32] text-[#C5F64A] border-[#004D32]'
-                    : 'border-[var(--border)]'
-                }`}
-              >
-                <Ruler className="w-3.5 h-3.5" />
-                <span>Distância</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMeasurePoints([]);
-                  setMeasureMode((m) => (m === 'area' ? 'off' : 'area'));
-                }}
-                className={`flex-1 inline-flex items-center justify-center gap-1 py-2 text-xs font-medium border ${
-                  measureMode === 'area'
-                    ? 'bg-[#004D32] text-[#C5F64A] border-[#004D32]'
-                    : 'border-[var(--border)]'
-                }`}
-              >
-                <Compass className="w-3.5 h-3.5" />
-                <span>Área (ha)</span>
-              </button>
-              {measurePoints.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setMeasurePoints([])}
-                  aria-label="Limpar medição"
-                  className="px-2.5 border border-[var(--border)] hover:border-[var(--border-strong)]"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+        {/* Right Map or Accessible Tabular View */}
+        <div className="lg:col-span-8 space-y-4">
+          {viewMode === 'mapa' ? (
+            <div className="relative bg-[#DFE9D4]/40 border border-[#171A17]/15 h-[560px] sm:h-[620px]">
+              {mapError ? (
+                <div className="h-full flex flex-col items-center justify-center p-8 text-center">
+                  <p className="text-sm text-[#171A17] font-medium">{mapError}</p>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('tabela')}
+                    className="mt-4 px-4 py-2 text-xs font-semibold bg-[#142D28] text-[#E8EAE2] cursor-pointer"
+                  >
+                    Abrir alternativa tabular acessível
+                  </button>
+                </div>
+              ) : (
+                <div ref={mapContainerRef} className="w-full h-full" aria-label="Mapa interativo Terra CAR" />
               )}
+
+              {/* Dynamic Legend Strip (bottom-left above scale) */}
+              <div className="absolute top-3 left-3 bg-[#F6F6F0]/95 border border-[#171A17]/15 px-3 py-2 text-[11px] text-[#171A17] max-w-xs">
+                <div className="font-semibold">Legenda · Área agrícola colhida (IBGE PAM 2023)</div>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <span className="inline-block w-3 h-3 bg-[#DFE9D4] border border-[#171A17]/20" />
+                  <span>0 / N.D.</span>
+                  <span className="inline-block w-3 h-3 bg-[#9EC788] border border-[#171A17]/20" />
+                  <span>500 ha</span>
+                  <span className="inline-block w-3 h-3 bg-[#004D32]" />
+                  <span>15k+ ha</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2 text-[#5C6860]">
+                  <span className="inline-block w-3 h-3 bg-[#C5F64A] border border-[#142D28]" />
+                  <span>Parcelas modelo CAR (Demonstração não oficial)</span>
+                </div>
+              </div>
             </div>
-            {measureMode !== 'off' && (
-              <p className="mt-2 text-[11px] text-[var(--text-secondary)]">
-                Clique no mapa para marcar vértices ({measurePoints.length} pontos).
+          ) : (
+            <div className="bg-[#FFFFFF] border border-[#171A17]/12 overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#F6F6F0] border-b border-[#171A17]/15 text-[#434E46]">
+                    <th className="py-3 px-3 font-semibold">Código IBGE</th>
+                    <th className="py-3 px-3 font-semibold">Território</th>
+                    <th className="py-3 px-3 font-semibold">Mesorregião / Região</th>
+                    <th className="py-3 px-3 font-semibold text-right">Área oficial (ha)</th>
+                    <th className="py-3 px-3 font-semibold text-right">Área colhida 2023 (ha)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#171A17]/8">
+                  {territories
+                    .filter((t) => t.isPilot)
+                    .map((t) => (
+                      <tr key={t.id} className="hover:bg-[#F6F6F0]">
+                        <td className="py-2.5 px-3 font-mono-data tabular-nums">{t.ibgeCode}</td>
+                        <td className="py-2.5 px-3 font-medium text-[#171A17]">{t.name}</td>
+                        <td className="py-2.5 px-3 text-[#5C6860]">{t.mesoregion || t.region}</td>
+                        <td className="py-2.5 px-3 text-right font-mono-data tabular-nums">
+                          {t.areaHa.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono-data tabular-nums">
+                          {t.harvestedAreaHa2023 !== null
+                            ? t.harvestedAreaHa2023.toLocaleString('pt-BR')
+                            : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Selected Feature Identification Panel */}
+          <div className="bg-[#FFFFFF] border border-[#171A17]/12 p-5">
+            {selectedFeature ? (
+              <div>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs text-[#5C6860] flex items-center gap-2">
+                      <MapPin className="w-3.5 h-3.5 text-[#004D32]" aria-hidden="true" />
+                      <ClassificationText
+                        classification={
+                          (selectedFeature.classification as 'official' | 'demonstration') || 'official'
+                        }
+                      />
+                      {Boolean(selectedFeature.ibgeCode) && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-data">IBGE {String(selectedFeature.ibgeCode)}</span>
+                        </>
+                      )}
+                    </div>
+                    <h2 className="font-display text-xl font-semibold text-[#142D28] mt-1">
+                      {String(selectedFeature.name || selectedFeature.carDemoCode || 'Feição selecionada')}
+                    </h2>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <Link
+                      to={`/consulta?search=${encodeURIComponent(String(selectedFeature.name || selectedFeature.municipalityName || ''))}`}
+                      className="px-3 py-1.5 text-xs font-semibold bg-[#DFE9D4] text-[#004D32] hover:bg-[#C5F64A]/60 transition-colors"
+                    >
+                      Consultar tabela
+                    </Link>
+                    <Link
+                      to="/indicadores"
+                      className="px-3 py-1.5 text-xs font-medium border border-[#171A17]/20 hover:bg-[#F6F6F0]"
+                    >
+                      Ver indicadores
+                    </Link>
+                  </div>
+                </div>
+
+                {Boolean(selectedFeature.disclaimer) && (
+                  <p className="mt-2.5 p-2.5 bg-[#FFB43B]/15 border border-[#FFB43B]/50 text-xs text-[#5C3A00]">
+                    {String(selectedFeature.disclaimer)}
+                  </p>
+                )}
+
+                <dl className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3 border-t border-[#171A17]/10 text-xs">
+                  {selectedFeature.areaHa !== undefined && (
+                    <div>
+                      <dt className="text-[#5C6860]">Área oficial deduplicada</dt>
+                      <dd className="font-mono-data tabular-nums text-sm font-semibold text-[#171A17] mt-0.5">
+                        {Number(selectedFeature.areaHa).toLocaleString('pt-BR')} ha
+                      </dd>
+                    </div>
+                  )}
+                  {selectedFeature.declaredAreaHa !== undefined && (
+                    <div>
+                      <dt className="text-[#5C6860]">Área declarada (demo)</dt>
+                      <dd className="font-mono-data tabular-nums text-sm font-semibold text-[#171A17] mt-0.5">
+                        {Number(selectedFeature.declaredAreaHa).toLocaleString('pt-BR')} ha
+                      </dd>
+                    </div>
+                  )}
+                  {selectedFeature.harvestedAreaHa2023 !== undefined && (
+                    <div>
+                      <dt className="text-[#5C6860]">Área colhida PAM 2023</dt>
+                      <dd className="font-mono-data tabular-nums text-sm font-semibold text-[#171A17] mt-0.5">
+                        {selectedFeature.harvestedAreaHa2023 !== null
+                          ? `${Number(selectedFeature.harvestedAreaHa2023).toLocaleString('pt-BR')} ha`
+                          : 'Sem registro'}
+                      </dd>
+                    </div>
+                  )}
+                  {selectedFeature.reservaLegalDeclaredHa !== undefined && (
+                    <div>
+                      <dt className="text-[#5C6860]">Reserva Legal (demo)</dt>
+                      <dd className="font-mono-data tabular-nums text-sm font-semibold text-[#004D32] mt-0.5">
+                        {Number(selectedFeature.reservaLegalDeclaredHa).toLocaleString('pt-BR')} ha
+                      </dd>
+                    </div>
+                  )}
+                  {selectedFeature.appDeclaredHa !== undefined && (
+                    <div>
+                      <dt className="text-[#5C6860]">APP declarada (demo)</dt>
+                      <dd className="font-mono-data tabular-nums text-sm font-semibold text-[#299FC8] mt-0.5">
+                        {Number(selectedFeature.appDeclaredHa).toLocaleString('pt-BR')} ha
+                      </dd>
+                    </div>
+                  )}
+                  {Boolean(selectedFeature.mesoregion || selectedFeature.region) && (
+                    <div>
+                      <dt className="text-[#5C6860]">Região / Mesorregião</dt>
+                      <dd className="text-sm font-medium text-[#171A17] mt-0.5">
+                        {String(selectedFeature.mesoregion || selectedFeature.region)}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+            ) : (
+              <p className="text-xs text-[#5C6860]">
+                Clique em qualquer município do Rio de Janeiro, Unidade Federativa ou parcela de demonstração no mapa para inspecionar atributos geodésicos, área oficial e proveniência.
               </p>
             )}
-            {measurementResult && (
-              <div className="mt-2 bg-[var(--surface-subtle)] border border-[var(--border)] p-2.5 text-xs">
-                <span className="block font-mono text-[10px] text-[var(--text-muted)]">
-                  {measurementResult.label}
-                </span>
-                <span className="font-display font-bold text-base tabular-nums">
-                  {measurementResult.value}
-                </span>
-              </div>
-            )}
+
+            {layers[0] && <ProvenanceDisclosure provenance={layers[0].provenance} compact />}
           </div>
-
-          {/* Share & Export Current Extent */}
-          <div className="border-t border-[var(--border)] pt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={handleShareExtent}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 border border-[var(--border)] hover:border-[var(--border-strong)] py-2 text-xs font-medium min-h-[38px]"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-              <span>{shareCopied ? 'Link copiado' : 'Compartilhar'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleExportVisibleBbox()}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#171A17] dark:bg-[#C5F64A] text-[#F6F6F0] dark:text-[#171A17] py-2 text-xs font-semibold min-h-[38px]"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>GeoJSON BBox</span>
-            </button>
-          </div>
-        </aside>
-      )}
-
-      {/* Selected Feature Inspector Drawer (Bottom-Right / Bottom on Mobile) */}
-      {selectedFeature && (
-        <section
-          aria-label="Detalhes da feição selecionada"
-          className="absolute bottom-3 left-3 right-3 sm:left-auto sm:right-3 sm:w-96 z-20 bg-[var(--surface)] border border-[var(--border-strong)] p-4 max-h-[55vh] overflow-y-auto"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <ProvenanceInline
-                status={
-                  selectedFeature.isSynthetic
-                    ? 'Dado de demonstração'
-                    : 'Dado oficial'
-                }
-                source={selectedFeature.isSynthetic ? 'Amostra Sintética Terra CAR' : 'IBGE Malhas v3 & SIDRA'}
-                referenceDate={selectedFeature.isSynthetic ? 'NÃO OFICIAL' : '2017–2023'}
-              />
-              <h2 className="mt-1.5 font-display text-lg font-bold">
-                {String(selectedFeature.nome || selectedFeature.codigoDemo || selectedFeature.codigoImovel || 'Feição')}
-              </h2>
-            </div>
-            <div className="flex items-center gap-1">
-              {!selectedFeature.isSynthetic && selectedId && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    toggleFavorite({
-                      id: selectedId,
-                      codigoIbge: String(selectedFeature.codigoIbge || ''),
-                      nome: String(selectedFeature.nome || ''),
-                      nivel: activeLayer === 'rj-municipios' ? 'municipio' : 'uf',
-                      ufSigla: String(selectedFeature.ufSigla || selectedFeature.sigla || ''),
-                    })
-                  }
-                  aria-label="Salvar nos favoritos"
-                  className="p-2 text-[var(--text-secondary)] hover:text-[#004D32]"
-                >
-                  <Star
-                    className={`w-4 h-4 ${isFavorite(selectedId) ? 'fill-[#FFB43B] text-[#FFB43B]' : ''}`}
-                  />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSelectedFeature(null)}
-                aria-label="Fechar detalhes"
-                className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {selectedFeature.isSynthetic ? (
-            <dl className="mt-3 grid grid-cols-2 gap-2.5 text-xs border-t border-[var(--border)] pt-3 tabular-nums">
-              <div>
-                <dt className="text-[var(--text-muted)]">Município</dt>
-                <dd className="font-semibold">{String(selectedFeature.municipio)}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Tipo / Situação</dt>
-                <dd className="font-semibold">
-                  {String(selectedFeature.tipoImovel)} · {String(selectedFeature.situacaoCadastral)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Área declarada (demo)</dt>
-                <dd className="font-semibold">{formatHa(Number(selectedFeature.areaDeclaradaHa), 2)}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Área geodésica WGS84</dt>
-                <dd className="font-semibold">{formatHa(Number(selectedFeature.areaGeodesicaHa), 2)}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Reserva Legal (demo)</dt>
-                <dd className="font-semibold">{formatHa(Number(selectedFeature.reservaLegalDeclaradaHa), 2)}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">APP declarada (demo)</dt>
-                <dd className="font-semibold">{formatHa(Number(selectedFeature.appDeclaradaHa), 2)}</dd>
-              </div>
-            </dl>
-          ) : (
-            <dl className="mt-3 grid grid-cols-2 gap-2.5 text-xs border-t border-[var(--border)] pt-3 tabular-nums">
-              <div>
-                <dt className="text-[var(--text-muted)]">Código IBGE</dt>
-                <dd className="font-mono font-semibold">{String(selectedFeature.codigoIbge || '—')}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Bioma predominante</dt>
-                <dd className="font-semibold">{String(selectedFeature.biomaPredominante || '—')}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Área territorial oficial</dt>
-                <dd className="font-semibold">
-                  {formatHa(Number(selectedFeature.areaTerritorialKm2 || 0) * 100, 0)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Área geodésica (Turf.js)</dt>
-                <dd className="font-semibold">{formatHa(Number(selectedFeature.areaGeodesicaHa), 0)}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Estabelecimentos Agro (2017)</dt>
-                <dd className="font-semibold">
-                  {formatNumberPtBr(Number(selectedFeature.estabelecimentosAgro2017))}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Ocupação agropecuária</dt>
-                <dd className="font-semibold">
-                  {formatPercent(Number(selectedFeature.taxaOcupacaoAgroPct), 1)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Área colhida (PAM 2023)</dt>
-                <dd className="font-semibold">{formatHa(Number(selectedFeature.areaColhidaHa2023), 0)}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">População (Censo 2022)</dt>
-                <dd className="font-semibold">{formatNumberPtBr(Number(selectedFeature.populacao2022))}</dd>
-              </div>
-            </dl>
-          )}
-
-          {!selectedFeature.isSynthetic && selectedId && (
-            <div className="mt-4 pt-3 border-t border-[var(--border)] flex gap-2">
-              <Link
-                to={`/evolucao?territory=${encodeURIComponent(selectedId)}`}
-                className="flex-1 text-center border border-[var(--border-strong)] py-2 text-xs font-semibold hover:bg-[var(--surface-subtle)]"
-              >
-                Ver série histórica
-              </Link>
-              <Link
-                to={`/consulta?municipio=${encodeURIComponent(String(selectedFeature.nome || ''))}`}
-                className="flex-1 text-center bg-[#004D32] text-[#C5F64A] py-2 text-xs font-semibold"
-              >
-                Filtrar na Consulta
-              </Link>
-            </div>
-          )}
-        </section>
-      )}
+        </div>
+      </div>
     </div>
   );
-}
+};

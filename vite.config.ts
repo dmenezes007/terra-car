@@ -1,9 +1,9 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
-import {VitePWA} from 'vite-plugin-pwa';
+import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
   return {
@@ -11,26 +11,18 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'prompt',
-        includeAssets: [
-          'icon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-          'offline.html',
-        ],
+        registerType: 'autoUpdate',
+        includeAssets: ['offline.html', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
           name: 'Terra CAR — Inteligência Territorial Aberta',
           short_name: 'Terra CAR',
-          description:
-            'Plataforma Aberta de Inteligência Territorial e Democratização dos Dados do Cadastro Ambiental Rural.',
-          lang: 'pt-BR',
-          theme_color: '#004D32',
-          background_color: '#F6F6F0',
+          description: 'Plataforma Aberta de Inteligência Territorial e Democratização dos Dados do Cadastro Ambiental Rural.',
+          theme_color: '#142D28',
+          background_color: '#E8EAE2',
           display: 'standalone',
           orientation: 'any',
+          lang: 'pt-BR',
           start_url: '/',
           scope: '/',
           categories: ['government', 'education', 'utilities', 'navigation'],
@@ -54,64 +46,53 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
-          shortcuts: [
-            {
-              name: 'Atlas Territorial',
-              short_name: 'Atlas',
-              url: '/atlas',
-            },
-            {
-              name: 'Consulta Inteligente',
-              short_name: 'Consulta',
-              url: '/consulta',
-            },
-            {
-              name: 'Indicadores',
-              short_name: 'Indicadores',
-              url: '/indicadores',
-            },
-          ],
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
+            {
+              // Only cache public Terra CAR read-only catalog/reference APIs; never restricted endpoints
+              urlPattern: /\/api\/v1\/(sources|datasets|territories|indicators|narratives|knowledge|metadata)/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'terracar-public-api-v1',
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 6,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'terra-google-fonts-css',
+                cacheName: 'google-fonts-stylesheets',
                 expiration: {
                   maxEntries: 10,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
-                cacheableResponse: {statuses: [0, 200]},
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
               },
             },
             {
               urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'terra-google-fonts-woff2',
+                cacheName: 'google-fonts-webfonts',
                 expiration: {
                   maxEntries: 20,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
-                cacheableResponse: {statuses: [0, 200]},
-              },
-            },
-            {
-              urlPattern: /\/api\/v1\/(territories|indicators|datasets|sources|narratives|knowledge|metadata)/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'terra-public-api-cache',
-                expiration: {
-                  maxEntries: 60,
-                  maxAgeSeconds: 60 * 60 * 24,
+                cacheableResponse: {
+                  statuses: [0, 200],
                 },
-                cacheableResponse: {statuses: [0, 200]},
               },
             },
           ],
@@ -121,9 +102,6 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -135,12 +113,16 @@ export default defineConfig(() => {
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
         },
       },
     ],
+    optimizeDeps: {
+      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react', 'three', 'gsap', 'maplibre-gl'],
+    },
     resolve: {
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
@@ -149,19 +131,17 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id: string) {
+            if (id.includes('node_modules/three')) return 'three';
             if (id.includes('node_modules/maplibre-gl')) return 'maplibre';
             if (id.includes('node_modules/echarts')) return 'echarts';
-            if (id.includes('node_modules/@turf')) return 'turf';
+            if (id.includes('node_modules/d3')) return 'd3';
             return undefined;
           },
         },
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

@@ -1,730 +1,794 @@
-import {Bookmark, Copy, Download, RotateCcw, Search, Sliders, XCircle} from 'lucide-react';
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {useSearchParams} from 'react-router-dom';
-import {ProvenanceInline} from '../../design-system/components/ProvenancePanel';
-import {usePreferences} from '../../hooks/usePreferences';
-import {formatBytes, formatNumberPtBr} from '../../lib/format';
-import {api} from '../../services/apiClient';
-import type {DataStatus, GranularQueryPayload} from '../../types/api';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Bookmark, Code2, Download, Play, Share2, Trash2, XCircle } from 'lucide-react';
+import { ClassificationText, ProvenanceDisclosure } from '../../components/ProvenanceDisclosure';
+import { terraCarApi } from '../../services/terraCarApi';
+import { useAppState } from '../../state/AppStateContext';
+import type { QueryFilterInput, QueryResultPayload, SpatialPredicate } from '../../types/terracar';
 
-const DATASET_COLUMNS: Record<
-  GranularQueryPayload['dataset'],
-  Array<{key: string; label: string; numeric?: boolean}>
-> = {
-  'rj-municipios': [
-    {key: 'codigoIbge', label: 'Cód. IBGE'},
-    {key: 'nome', label: 'Município'},
-    {key: 'biomaPredominante', label: 'Bioma'},
-    {key: 'areaTerritorialHa', label: 'Área Territorial (ha)', numeric: true},
-    {key: 'areaGeodesicaHa', label: 'Área Geodésica (ha)', numeric: true},
-    {key: 'estabelecimentosAgro2017', label: 'Estab. Agro (2017)', numeric: true},
-    {key: 'areaEstabelecimentosHa2017', label: 'Área Agro (ha)', numeric: true},
-    {key: 'taxaOcupacaoAgroPct', label: 'Ocupação (%)', numeric: true},
-    {key: 'areaColhidaHa2023', label: 'Área Colhida 2023 (ha)', numeric: true},
-    {key: 'populacao2022', label: 'População 2022', numeric: true},
+const DATASET_COLUMNS: Record<QueryFilterInput['dataset'], Array<{ key: string; label: string }>> = {
+  municipios_rj: [
+    { key: 'ibgeCode', label: 'Código IBGE' },
+    { key: 'name', label: 'Município' },
+    { key: 'mesoregion', label: 'Mesorregião' },
+    { key: 'microregion', label: 'Microrregião' },
+    { key: 'areaKm2', label: 'Área (km²)' },
+    { key: 'areaHa', label: 'Área (ha)' },
+    { key: 'harvestedAreaHa2023', label: 'Colhida 2023 (ha)' },
+    { key: 'harvestedSharePct', label: 'Uso agríc. (%)' },
   ],
-  'br-ufs': [
-    {key: 'codigoIbge', label: 'Cód. IBGE'},
-    {key: 'sigla', label: 'UF'},
-    {key: 'nome', label: 'Estado'},
-    {key: 'regiao', label: 'Região'},
-    {key: 'biomaPredominante', label: 'Bioma Pred.'},
-    {key: 'areaTerritorialHa', label: 'Área Territorial (ha)', numeric: true},
-    {key: 'estabelecimentosAgro2017', label: 'Estab. Agro (2017)', numeric: true},
-    {key: 'areaEstabelecimentosHa2017', label: 'Área Agro (ha)', numeric: true},
-    {key: 'taxaOcupacaoAgroPct', label: 'Ocupação (%)', numeric: true},
+  estados_br: [
+    { key: 'ibgeCode', label: 'Código UF' },
+    { key: 'uf', label: 'UF' },
+    { key: 'name', label: 'Estado' },
+    { key: 'region', label: 'Região' },
+    { key: 'biomePrimary', label: 'Bioma(s)' },
+    { key: 'areaKm2', label: 'Área (km²)' },
+    { key: 'areaHa', label: 'Área (ha)' },
+    { key: 'harvestedAreaHa2023', label: 'Colhida 2023 (ha)' },
   ],
-  'demo-imoveis-rj': [
-    {key: 'codigoDemo', label: 'Código Demo'},
-    {key: 'municipio', label: 'Município'},
-    {key: 'tipoImovel', label: 'Tipo'},
-    {key: 'situacaoCadastral', label: 'Situação'},
-    {key: 'faixaModulosFiscais', label: 'Faixa MF'},
-    {key: 'areaDeclaradaHa', label: 'Área Declarada (ha)', numeric: true},
-    {key: 'reservaLegalDeclaradaHa', label: 'Reserva Legal (ha)', numeric: true},
-    {key: 'appDeclaradaHa', label: 'APP (ha)', numeric: true},
-    {key: 'anoInscricao', label: 'Ano', numeric: true},
-  ],
-  'sicar-importados': [
-    {key: 'codigoImovel', label: 'Código Imóvel'},
-    {key: 'municipio', label: 'Município'},
-    {key: 'uf', label: 'UF'},
-    {key: 'tipo', label: 'Tipo'},
-    {key: 'situacao', label: 'Situação'},
-    {key: 'areaDeclaradaHa', label: 'Área Declarada (ha)', numeric: true},
-    {key: 'areaGeodesicaHa', label: 'Área Geodésica (ha)', numeric: true},
-    {key: 'sourceFileName', label: 'Arquivo'},
+  demonstracao_parcelas_car: [
+    { key: 'carDemoCode', label: 'Código Demo' },
+    { key: 'municipalityName', label: 'Município (RJ)' },
+    { key: 'mesoregion', label: 'Mesorregião' },
+    { key: 'propertyType', label: 'Tipo' },
+    { key: 'declaredAreaHa', label: 'Área (ha)' },
+    { key: 'appDeclaredHa', label: 'APP (ha)' },
+    { key: 'reservaLegalDeclaredHa', label: 'Reserva Legal (ha)' },
+    { key: 'fiscalModuleRange', label: 'Faixa MF' },
+    { key: 'cadastralStatus', label: 'Status (Demo)' },
+    { key: 'cadastralCondition', label: 'Condição (Demo)' },
   ],
 };
 
-export function ConsultaPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const {addRecentQuery} = usePreferences();
+const RJ_MESOREGIONS = [
+  'Baixadas',
+  'Centro Fluminense',
+  'Metropolitana do Rio de Janeiro',
+  'Noroeste Fluminense',
+  'Norte Fluminense',
+  'Sul Fluminense',
+];
 
-  const [dataset, setDataset] = useState<GranularQueryPayload['dataset']>(
-    (searchParams.get('dataset') as GranularQueryPayload['dataset']) || 'rj-municipios'
+const SPATIAL_BBOX_PRESETS: Array<{ id: string; label: string; bbox: [number, number, number, number] | null }> = [
+  { id: 'none', label: 'Sem recorte espacial (BBOX)', bbox: null },
+  { id: 'norte_rj', label: 'Recorte Norte Fluminense (-42.20, -22.50, -40.95, -21.15)', bbox: [-42.2, -22.5, -40.95, -21.15] },
+  { id: 'serrana_rj', label: 'Recorte Região Serrana (-43.25, -22.60, -42.25, -22.00)', bbox: [-43.25, -22.6, -42.25, -22.0] },
+  { id: 'metro_rj', label: 'Recorte Metropolitana RJ (-43.80, -23.08, -42.65, -22.55)', bbox: [-43.8, -23.08, -42.65, -22.55] },
+  { id: 'sul_rj', label: 'Recorte Sul Fluminense (-44.85, -23.35, -43.55, -22.25)', bbox: [-44.85, -23.35, -43.55, -22.25] },
+];
+
+export const ConsultaPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { savedQueries, saveQueryBookmark, removeQueryBookmark } = useAppState();
+
+  const [dataset, setDataset] = useState<QueryFilterInput['dataset']>(
+    (searchParams.get('dataset') as QueryFilterInput['dataset']) || 'municipios_rj',
   );
-  const [combinator, setCombinator] = useState<'AND' | 'OR'>('AND');
-  const [municipio, setMunicipio] = useState(searchParams.get('municipio') || '');
-  const [codigoIbge, setCodigoIbge] = useState(searchParams.get('ibge') || '');
-  const [regiao, setRegiao] = useState(searchParams.get('regiao') || '');
-  const [bioma, setBioma] = useState(searchParams.get('bioma') || '');
-  const [tipoImovel, setTipoImovel] = useState<'' | 'IRU' | 'AST' | 'PCT'>('');
-  const [situacao, setSituacao] = useState<'' | 'Ativo' | 'Pendente' | 'Em análise'>('');
-  const [faixaMF, setFaixaMF] = useState<'' | 'Até 4 MF' | '4 a 15 MF' | 'Acima de 15 MF'>('');
-  const [areaMinHa, setAreaMinHa] = useState('');
-  const [areaMaxHa, setAreaMaxHa] = useState('');
-  const [selectedCols, setSelectedCols] = useState<string[]>(() =>
-    DATASET_COLUMNS[dataset].slice(0, 7).map((c) => c.key)
+  const [operator, setOperator] = useState<'AND' | 'OR'>(
+    searchParams.get('operator') === 'OR' ? 'OR' : 'AND',
   );
-  const [sortBy, setSortBy] = useState<string>('areaEstabelecimentosHa2017');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [search, setSearch] = useState(searchParams.get('search') || '');
+  const [ibgeCode, setIbgeCode] = useState(searchParams.get('ibgeCode') || '');
+  const [region, setRegion] = useState(searchParams.get('region') || '');
+  const [mesoregion, setMesoregion] = useState(searchParams.get('mesoregion') || '');
+  const [biome, setBiome] = useState(searchParams.get('biome') || '');
+  const [minAreaHa, setMinAreaHa] = useState(searchParams.get('minAreaHa') || '');
+  const [maxAreaHa, setMaxAreaHa] = useState(searchParams.get('maxAreaHa') || '');
+  const [propertyType, setPropertyType] = useState<'' | 'IRU' | 'AST'>('');
+  const [fiscalModuleRange, setFiscalModuleRange] = useState('');
+  const [cadastralCondition, setCadastralCondition] = useState('');
+  const [bboxPresetId, setBboxPresetId] = useState<string>(searchParams.get('bboxPreset') || 'none');
+  const [spatialPredicate, setSpatialPredicate] = useState<SpatialPredicate>(
+    (searchParams.get('spatialPredicate') as SpatialPredicate) || 'intersects',
+  );
+  const [showApiSnippet, setShowApiSnippet] = useState(false);
+  const [selectedCols, setSelectedCols] = useState<string[]>(
+    DATASET_COLUMNS[
+      ((searchParams.get('dataset') as QueryFilterInput['dataset']) || 'municipios_rj')
+    ].map((c) => c.key),
+  );
+  const [sortBy, setSortBy] = useState('name');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
 
+  const [result, setResult] = useState<QueryResultPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<Awaited<ReturnType<typeof api.runQuery>> | null>(null);
-  const [exportStatus, setExportStatus] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState(false);
-  const [linkCopied, setLinkCopied] = useState(false);
-
+  const [notice, setNotice] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const availableColumns = DATASET_COLUMNS[dataset];
-
-  useEffect(() => {
-    setSelectedCols(DATASET_COLUMNS[dataset].slice(0, 7).map((c) => c.key));
-    setSortBy(
-      dataset === 'demo-imoveis-rj'
-        ? 'areaDeclaradaHa'
-        : dataset === 'sicar-importados'
-          ? 'areaGeodesicaHa'
-          : 'areaEstabelecimentosHa2017'
-    );
+  // Reset columns when dataset switches
+  const handleDatasetChange = (next: QueryFilterInput['dataset']) => {
+    setDataset(next);
+    setSelectedCols(DATASET_COLUMNS[next].map((c) => c.key));
+    setSortBy(DATASET_COLUMNS[next][0].key);
     setPage(1);
-  }, [dataset]);
+    setMesoregion('');
+    setRegion('');
+    setBiome('');
+    setPropertyType('');
+    setFiscalModuleRange('');
+    setCadastralCondition('');
+  };
 
-  const queryPayload: GranularQueryPayload = useMemo(
-    () => ({
-      dataset,
-      combinator,
-      filters: {
-        regiao: regiao || undefined,
-        municipio: municipio.trim() || undefined,
-        codigoIbge: codigoIbge.trim() || undefined,
-        bioma: bioma || undefined,
-        tipoImovel: tipoImovel || undefined,
-        situacaoCadastral: situacao || undefined,
-        faixaModulosFiscais: faixaMF || undefined,
-        areaMinHa: areaMinHa !== '' ? Number(areaMinHa) : undefined,
-        areaMaxHa: areaMaxHa !== '' ? Number(areaMaxHa) : undefined,
-      },
-      columns: selectedCols.length > 0 ? selectedCols : undefined,
-      sortBy,
-      sortDir,
-      page,
-      pageSize: 15,
-    }),
+  const buildPayload = useCallback(
+    (overridePage?: number): QueryFilterInput => {
+      const payload: QueryFilterInput = {
+        dataset,
+        operator,
+        columns: selectedCols,
+        sortBy,
+        sortOrder,
+        page: overridePage ?? page,
+        pageSize: 15,
+      };
+      if (search.trim()) payload.search = search.trim();
+      if (ibgeCode.trim()) payload.ibgeCode = ibgeCode.trim();
+      if (region) payload.region = region;
+      if (mesoregion) payload.mesoregion = mesoregion;
+      if (biome) payload.biome = biome;
+      if (minAreaHa !== '' && Number.isFinite(Number(minAreaHa))) payload.minAreaHa = Number(minAreaHa);
+      if (maxAreaHa !== '' && Number.isFinite(Number(maxAreaHa))) payload.maxAreaHa = Number(maxAreaHa);
+      if (propertyType) payload.propertyType = propertyType;
+      if (fiscalModuleRange) payload.fiscalModuleRange = fiscalModuleRange;
+      if (cadastralCondition) payload.cadastralCondition = cadastralCondition;
+      const activePreset = SPATIAL_BBOX_PRESETS.find((p) => p.id === bboxPresetId);
+      if (activePreset?.bbox) {
+        payload.bbox = activePreset.bbox;
+        payload.spatialPredicate = spatialPredicate;
+      }
+      return payload;
+    },
     [
       dataset,
-      combinator,
-      regiao,
-      municipio,
-      codigoIbge,
-      bioma,
-      tipoImovel,
-      situacao,
-      faixaMF,
-      areaMinHa,
-      areaMaxHa,
+      operator,
       selectedCols,
       sortBy,
-      sortDir,
+      sortOrder,
       page,
-    ]
+      search,
+      ibgeCode,
+      region,
+      mesoregion,
+      biome,
+      minAreaHa,
+      maxAreaHa,
+      propertyType,
+      fiscalModuleRange,
+      cadastralCondition,
+      bboxPresetId,
+      spatialPredicate,
+    ],
   );
 
-  const executeQuery = async () => {
-    abortRef.current?.abort();
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    setLoading(true);
-    setError(null);
-
-    try {
-      const data = await api.runQuery(queryPayload, ctrl.signal);
-      setResult(data);
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError') {
-        setError(err instanceof Error ? err.message : 'Erro ao executar consulta granular.');
+  const execute = useCallback(
+    async (overridePage?: number) => {
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setLoading(true);
+      setError(null);
+      try {
+        const payload = buildPayload(overridePage);
+        const res = await terraCarApi.runQuery(payload, ctrl.signal);
+        setResult(res);
+      } catch (err) {
+        if ((err as Error).name !== 'AbortError') {
+          setError(err instanceof Error ? err.message : 'Erro ao executar consulta.');
+        }
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [buildPayload],
+  );
 
   useEffect(() => {
-    void executeQuery();
-    return () => abortRef.current?.abort();
-  }, [dataset, combinator, page, sortBy, sortDir, selectedCols]);
+    execute();
+  }, [execute]);
 
-  const handleReset = () => {
-    setMunicipio('');
-    setCodigoIbge('');
-    setRegiao('');
-    setBioma('');
-    setTipoImovel('');
-    setSituacao('');
-    setFaixaMF('');
-    setAreaMinHa('');
-    setAreaMaxHa('');
-    setPage(1);
-    setSearchParams({});
-  };
-
-  const handleExport = async (format: 'csv' | 'json' | 'geojson' | 'geoparquet') => {
-    setExportStatus(`Gerando exportação ${format.toUpperCase()}...`);
+  const handleExport = async (format: 'csv' | 'json' | 'geojson' | 'xlsx') => {
     try {
-      const job = await api.createExport(format, queryPayload);
-      setExportStatus(
-        `Exportação pronta (${formatNumberPtBr(job.recordCount)} registros · ${formatBytes(job.bytes)}). Baixando...`
+      const exp = await terraCarApi.createExport(format, buildPayload(1));
+      window.location.href = exp.downloadUrl;
+      setNotice(
+        `Exportação ${format.toUpperCase()} gerada (${exp.recordCount} registros · ${(exp.byteLength / 1024).toFixed(1)} KB).`,
       );
-      const a = document.createElement('a');
-      a.href = job.downloadUrl;
-      a.download = job.filename;
-      a.click();
     } catch (err) {
-      setExportStatus(err instanceof Error ? err.message : 'Erro na exportação.');
+      setError(err instanceof Error ? err.message : 'Erro ao gerar exportação.');
     }
   };
 
-  const handleSaveLocal = () => {
-    const sp = new URLSearchParams({dataset});
-    if (municipio) sp.set('municipio', municipio);
-    if (codigoIbge) sp.set('ibge', codigoIbge);
-    if (regiao) sp.set('regiao', regiao);
-    if (bioma) sp.set('bioma', bioma);
-    const urlPath = `/consulta?${sp.toString()}`;
-    addRecentQuery({
-      label: municipio ? `Consulta: ${municipio} (${dataset})` : `Consulta ${dataset}`,
+  const handleSaveBookmark = () => {
+    const label = `${dataset} · ${search || mesoregion || region || 'Consulta personalizada'}`;
+    saveQueryBookmark({
+      label,
       dataset,
-      paramsSummary: `${result?.pagination.total ?? 0} registros · ${selectedCols.length} colunas · operador ${combinator}`,
-      urlPath,
+      params: buildPayload(1) as unknown as Record<string, unknown>,
     });
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2000);
+    setNotice('Consulta salva localmente nas suas preferências do navegador.');
   };
 
-  const handleCopyLink = () => {
-    const sp = new URLSearchParams({dataset});
-    if (municipio) sp.set('municipio', municipio);
-    if (codigoIbge) sp.set('ibge', codigoIbge);
-    if (regiao) sp.set('regiao', regiao);
-    if (bioma) sp.set('bioma', bioma);
-    setSearchParams(sp, {replace: true});
-    const full = `${window.location.origin}/consulta?${sp.toString()}`;
-    void navigator.clipboard?.writeText(full);
-    setLinkCopied(true);
-    setTimeout(() => setLinkCopied(false), 2000);
+  const handleShareLink = async () => {
+    const next = new URLSearchParams();
+    next.set('dataset', dataset);
+    next.set('operator', operator);
+    if (search.trim()) next.set('search', search.trim());
+    if (ibgeCode.trim()) next.set('ibgeCode', ibgeCode.trim());
+    if (region) next.set('region', region);
+    if (mesoregion) next.set('mesoregion', mesoregion);
+    if (biome) next.set('biome', biome);
+    if (minAreaHa) next.set('minAreaHa', minAreaHa);
+    if (maxAreaHa) next.set('maxAreaHa', maxAreaHa);
+    if (bboxPresetId !== 'none') {
+      next.set('bboxPreset', bboxPresetId);
+      next.set('spatialPredicate', spatialPredicate);
+    }
+    setSearchParams(next, { replace: true });
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setNotice('Link reproduzível da consulta (com filtros e semântica espacial) copiado.');
+    } catch {
+      setNotice('URL atualizada na barra de endereços para compartilhamento.');
+    }
   };
 
-  const toggleColumn = (key: string) => {
-    setSelectedCols((prev) => {
-      if (prev.includes(key)) {
-        return prev.length > 1 ? prev.filter((k) => k !== key) : prev;
-      }
-      return [...prev, key];
-    });
-  };
+  const availableCols = DATASET_COLUMNS[dataset];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <header className="pb-6 border-b border-[var(--border)] flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[#171A17]/12">
         <div>
-          <p className="font-mono text-xs text-[var(--text-muted)]">Módulo Consulta · Construtor Granular Validado</p>
-          <h1 className="display-section mt-1">Consulta Inteligente</h1>
-          <p className="mt-2 text-sm text-[var(--text-secondary)] max-w-2xl">
-            Filtre registros territoriais por atributos validados contra o dicionário de dados, selecione
-            apenas as colunas necessárias e exporte em CSV, JSON ou GeoJSON — sem SQL arbitrário e com
-            medição real de economia de tráfego.
+          <div className="text-xs font-mono-data text-[#004D32]">
+            Módulo 04 · Acesso Granular, Projeção de Colunas e Exportação Seletiva
+          </div>
+          <h1 className="headline-chapter text-[#142D28] mt-1">Consulta Granular</h1>
+          <p className="mt-1.5 text-sm text-[#434E46] max-w-2xl">
+            Combine filtros estruturados com operadores AND/OR, selecione apenas os atributos desejados e acompanhe a redução real de volume transferido.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={handleSaveLocal}
-            className="inline-flex items-center gap-1.5 border border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-xs font-medium min-h-[40px]"
+            onClick={handleSaveBookmark}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#171A17]/20 bg-[#FFFFFF] hover:bg-[#DFE9D4]/50 cursor-pointer"
           >
-            <Bookmark className="w-3.5 h-3.5" />
-            <span>{savedNotice ? 'Salva localmente' : 'Salvar consulta'}</span>
+            <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Salvar consulta</span>
           </button>
           <button
             type="button"
-            onClick={handleCopyLink}
-            className="inline-flex items-center gap-1.5 border border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-xs font-medium min-h-[40px]"
+            onClick={handleShareLink}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#171A17]/20 bg-[#FFFFFF] hover:bg-[#DFE9D4]/50 cursor-pointer"
           >
-            <Copy className="w-3.5 h-3.5" />
-            <span>{linkCopied ? 'Link copiado' : 'Link reproduzível'}</span>
+            <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Copiar link</span>
           </button>
         </div>
-      </header>
-
-      {/* Dataset Selector */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-        {(
-          [
-            {id: 'rj-municipios', title: 'Piloto RJ — 92 Municípios', tag: 'Dado oficial · IBGE'},
-            {id: 'br-ufs', title: 'Brasil — 27 UFs', tag: 'Dado oficial · IBGE'},
-            {id: 'sicar-importados', title: 'SICAR Importados', tag: 'Seus arquivos GeoJSON'},
-            {id: 'demo-imoveis-rj', title: 'Imóveis Piloto RJ (Demo)', tag: 'Dado de demonstração · Sintético'},
-          ] as const
-        ).map((ds) => (
-          <button
-            key={ds.id}
-            type="button"
-            onClick={() => setDataset(ds.id)}
-            className={`p-3.5 text-left border transition-colors ${
-              dataset === ds.id
-                ? 'bg-[#004D32] text-[#F6F6F0] border-[#004D32]'
-                : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--border-strong)]'
-            }`}
-          >
-            <div className="text-xs font-semibold">{ds.title}</div>
-            <div
-              className={`mt-1 font-mono text-[10px] ${
-                dataset === ds.id ? 'text-[#C5F64A]' : 'text-[var(--text-muted)]'
-              }`}
-            >
-              {ds.tag}
-            </div>
-          </button>
-        ))}
       </div>
 
-      {/* Synthetic Data Banner when Demo is explicitly selected */}
-      {dataset === 'demo-imoveis-rj' && (
-        <div
-          role="note"
-          className="border border-[#8A4B08] bg-[#FFF8EB] dark:bg-[#2A1E0A] px-4 py-3 text-xs text-[#8A4B08] dark:text-[#FFB43B]"
-        >
-          <strong>Modo Demonstrativo (Dado de demonstração):</strong> Os 64 registros exibidos abaixo
-          são polígonos sintéticos gerados exclusivamente para testar filtros de tipo de imóvel (IRU/AST/PCT),
-          faixa de módulos fiscais, APP e Reserva Legal. Não representam imóveis reais do SICAR.
+      {notice && (
+        <div role="status" className="p-3 bg-[#DFE9D4]/70 border border-[#004D32]/25 text-xs text-[#142D28] flex justify-between">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} className="font-semibold underline cursor-pointer">
+            Fechar
+          </button>
         </div>
       )}
 
-      {/* Filter Builder Panel */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          setPage(1);
-          void executeQuery();
-        }}
-        className="border border-[var(--border)] bg-[var(--surface)] p-5 space-y-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
-          <div className="flex items-center gap-2 text-sm font-display font-semibold">
-            <Sliders className="w-4 h-4 text-[#004D32] dark:text-[#C5F64A]" />
-            <span>Filtros combináveis</span>
+      {/* Query Builder Panel */}
+      <section className="bg-[#FFFFFF] border border-[#171A17]/12 p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#171A17]/10">
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ['municipios_rj', 'Municípios RJ — Oficial IBGE (92)'],
+                ['estados_br', 'Estados do Brasil — Oficial IBGE (27)'],
+                ['demonstracao_parcelas_car', 'Parcelas CAR — Demonstração (24)'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => handleDatasetChange(key)}
+                className={`px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                  dataset === key
+                    ? 'bg-[#142D28] text-[#C5F64A]'
+                    : 'bg-[#F6F6F0] text-[#171A17] hover:bg-[#DFE9D4]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-[var(--text-muted)]">Operador lógico:</span>
-            <div className="inline-flex border border-[var(--border)] p-0.5">
-              {(['AND', 'OR'] as const).map((op) => (
-                <button
-                  key={op}
-                  type="button"
-                  onClick={() => setCombinator(op)}
-                  className={`px-2.5 py-1 font-mono text-xs font-semibold ${
-                    combinator === op ? 'bg-[#004D32] text-[#C5F64A]' : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {op}
-                </button>
-              ))}
-            </div>
+            <span className="text-[#5C6860] font-medium">Operador lógico:</span>
+            <button
+              type="button"
+              onClick={() => setOperator('AND')}
+              className={`px-2.5 py-1 font-mono-data font-semibold cursor-pointer ${
+                operator === 'AND' ? 'bg-[#004D32] text-[#FFFFFF]' : 'bg-[#F6F6F0] text-[#434E46]'
+              }`}
+            >
+              AND (Todos)
+            </button>
+            <button
+              type="button"
+              onClick={() => setOperator('OR')}
+              className={`px-2.5 py-1 font-mono-data font-semibold cursor-pointer ${
+                operator === 'OR' ? 'bg-[#004D32] text-[#FFFFFF]' : 'bg-[#F6F6F0] text-[#434E46]'
+              }`}
+            >
+              OR (Qualquer)
+            </button>
           </div>
         </div>
 
+        {/* Combinable Filter Inputs */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-          <div>
-            <label htmlFor="q-mun" className="block font-mono text-[11px] text-[var(--text-muted)]">
-              Município / Nome
-            </label>
+          <label className="space-y-1">
+            <span className="block font-semibold text-[#171A17]">Busca textual</span>
             <input
-              id="q-mun"
               type="text"
-              value={municipio}
-              onChange={(e) => setMunicipio(e.target.value)}
-              placeholder="Ex.: Petrópolis, Campos..."
-              className="mt-1 w-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2 min-h-[38px]"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Nome ou código..."
+              className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20"
             />
-          </div>
+          </label>
 
-          <div>
-            <label htmlFor="q-ibge" className="block font-mono text-[11px] text-[var(--text-muted)]">
-              Código IBGE
-            </label>
+          <label className="space-y-1">
+            <span className="block font-semibold text-[#171A17]">Código IBGE (prefixo)</span>
             <input
-              id="q-ibge"
               type="text"
-              value={codigoIbge}
-              onChange={(e) => setCodigoIbge(e.target.value)}
-              placeholder="Ex.: 3303906"
-              className="mt-1 w-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono min-h-[38px]"
+              value={ibgeCode}
+              onChange={(e) => {
+                setIbgeCode(e.target.value.replace(/\D/g, '').slice(0, 7));
+                setPage(1);
+              }}
+              placeholder="Ex.: 3301"
+              className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20 font-mono-data"
             />
-          </div>
+          </label>
 
-          {dataset === 'br-ufs' && (
-            <div>
-              <label htmlFor="q-reg" className="block font-mono text-[11px] text-[var(--text-muted)]">
-                Grande Região
-              </label>
+          {dataset === 'estados_br' ? (
+            <label className="space-y-1">
+              <span className="block font-semibold text-[#171A17]">Grande Região</span>
               <select
-                id="q-reg"
-                value={regiao}
-                onChange={(e) => setRegiao(e.target.value)}
-                className="mt-1 w-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2 min-h-[38px]"
+                value={region}
+                onChange={(e) => {
+                  setRegion(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20"
               >
                 <option value="">Todas</option>
-                {['Norte', 'Nordeste', 'Sudeste', 'Sul', 'Centro-Oeste'].map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
+                {['Norte', 'Nordeste', 'Centro-Oeste', 'Sudeste', 'Sul'].map((r) => (
+                  <option key={r} value={r}>{r}</option>
                 ))}
               </select>
-            </div>
+            </label>
+          ) : (
+            <label className="space-y-1">
+              <span className="block font-semibold text-[#171A17]">Mesorregião (RJ)</span>
+              <select
+                value={mesoregion}
+                onChange={(e) => {
+                  setMesoregion(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20"
+              >
+                <option value="">Todas</option>
+                {RJ_MESOREGIONS.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </label>
           )}
 
-          <div>
-            <label htmlFor="q-bioma" className="block font-mono text-[11px] text-[var(--text-muted)]">
-              Bioma
+          {dataset === 'demonstracao_parcelas_car' ? (
+            <label className="space-y-1">
+              <span className="block font-semibold text-[#171A17]">Tipo de imóvel (Demo)</span>
+              <select
+                value={propertyType}
+                onChange={(e) => {
+                  setPropertyType(e.target.value as '' | 'IRU' | 'AST');
+                  setPage(1);
+                }}
+                className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20"
+              >
+                <option value="">Todos</option>
+                <option value="IRU">IRU — Imóvel Rural</option>
+                <option value="AST">AST — Assentamento</option>
+              </select>
             </label>
-            <select
-              id="q-bioma"
-              value={bioma}
-              onChange={(e) => setBioma(e.target.value)}
-              className="mt-1 w-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2 min-h-[38px]"
-            >
-              <option value="">Todos</option>
-              {['Mata Atlântica', 'Amazônia', 'Cerrado', 'Caatinga', 'Pampa', 'Pantanal'].map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-          </div>
+          ) : (
+            <label className="space-y-1">
+              <span className="block font-semibold text-[#171A17]">Bioma de referência</span>
+              <select
+                value={biome}
+                onChange={(e) => {
+                  setBiome(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20"
+              >
+                <option value="">Todos</option>
+                {['Amazônia', 'Cerrado', 'Mata Atlântica', 'Caatinga', 'Pantanal', 'Pampa'].map((b) => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+            </label>
+          )}
 
-          <div>
-            <label htmlFor="q-amin" className="block font-mono text-[11px] text-[var(--text-muted)]">
-              Área mínima (ha)
-            </label>
+          <label className="space-y-1">
+            <span className="block font-semibold text-[#171A17]">Área mínima (ha)</span>
             <input
-              id="q-amin"
               type="number"
               min={0}
-              value={areaMinHa}
-              onChange={(e) => setAreaMinHa(e.target.value)}
+              value={minAreaHa}
+              onChange={(e) => {
+                setMinAreaHa(e.target.value);
+                setPage(1);
+              }}
               placeholder="0"
-              className="mt-1 w-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono min-h-[38px]"
+              className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20 font-mono-data"
             />
-          </div>
+          </label>
 
-          <div>
-            <label htmlFor="q-amax" className="block font-mono text-[11px] text-[var(--text-muted)]">
-              Área máxima (ha)
-            </label>
+          <label className="space-y-1">
+            <span className="block font-semibold text-[#171A17]">Área máxima (ha)</span>
             <input
-              id="q-amax"
               type="number"
               min={0}
-              value={areaMaxHa}
-              onChange={(e) => setAreaMaxHa(e.target.value)}
+              value={maxAreaHa}
+              onChange={(e) => {
+                setMaxAreaHa(e.target.value);
+                setPage(1);
+              }}
               placeholder="Sem limite"
-              className="mt-1 w-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono min-h-[38px]"
+              className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20 font-mono-data"
             />
-          </div>
+          </label>
 
-          {dataset === 'demo-imoveis-rj' && (
+          {dataset === 'demonstracao_parcelas_car' && (
             <>
-              <div>
-                <label htmlFor="q-tipo" className="block font-mono text-[11px] text-[var(--text-muted)]">
-                  Tipo de imóvel (Demo)
-                </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#171A17]">Módulos Fiscais (Demo)</span>
                 <select
-                  id="q-tipo"
-                  value={tipoImovel}
-                  onChange={(e) => setTipoImovel(e.target.value as '' | 'IRU' | 'AST' | 'PCT')}
-                  className="mt-1 w-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2 min-h-[38px]"
+                  value={fiscalModuleRange}
+                  onChange={(e) => {
+                    setFiscalModuleRange(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20"
                 >
-                  <option value="">Todos</option>
-                  <option value="IRU">IRU — Imóvel Rural</option>
-                  <option value="AST">AST — Assentamento</option>
-                  <option value="PCT">PCT — Povos e Comunidades</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="q-sit" className="block font-mono text-[11px] text-[var(--text-muted)]">
-                  Situação cadastral (Demo)
-                </label>
-                <select
-                  id="q-sit"
-                  value={situacao}
-                  onChange={(e) => setSituacao(e.target.value as '' | 'Ativo' | 'Pendente' | 'Em análise')}
-                  className="mt-1 w-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2 min-h-[38px]"
-                >
-                  <option value="">Todas</option>
-                  <option value="Ativo">Ativo</option>
-                  <option value="Em análise">Em análise</option>
-                  <option value="Pendente">Pendente</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="q-mf" className="block font-mono text-[11px] text-[var(--text-muted)]">
-                  Faixa de Módulos Fiscais
-                </label>
-                <select
-                  id="q-mf"
-                  value={faixaMF}
-                  onChange={(e) => setFaixaMF(e.target.value as '' | 'Até 4 MF' | '4 a 15 MF' | 'Acima de 15 MF')}
-                  className="mt-1 w-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2 min-h-[38px]"
-                >
-                  <option value="">Todas</option>
+                  <option value="">Todas as faixas</option>
                   <option value="Até 4 MF">Até 4 MF</option>
                   <option value="4 a 15 MF">4 a 15 MF</option>
                   <option value="Acima de 15 MF">Acima de 15 MF</option>
                 </select>
-              </div>
+              </label>
+
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#171A17]">Condição cadastral (Demo)</span>
+                <select
+                  value={cadastralCondition}
+                  onChange={(e) => {
+                    setCadastralCondition(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20"
+                >
+                  <option value="">Todas</option>
+                  <option value="Aguardando análise">Aguardando análise (Demo)</option>
+                  <option value="Em análise">Em análise (Demo)</option>
+                </select>
+              </label>
             </>
           )}
-        </div>
 
-        {/* Column Projection Picker */}
-        <div className="pt-3 border-t border-[var(--border)]">
-          <p className="font-mono text-[11px] text-[var(--text-muted)] mb-2">
-            Projeção seletiva de atributos ({selectedCols.length} de {availableColumns.length} colunas)
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {availableColumns.map((col) => {
-              const active = selectedCols.includes(col.key);
-              return (
-                <button
-                  key={col.key}
-                  type="button"
-                  onClick={() => toggleColumn(col.key)}
-                  className={`px-2.5 py-1.5 text-xs border transition-colors ${
-                    active
-                      ? 'bg-[var(--surface-subtle)] border-[var(--border-strong)] font-semibold'
-                      : 'border-[var(--border)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  {col.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 bg-[#004D32] text-[#C5F64A] hover:bg-[#003b26] px-5 py-2.5 text-xs font-semibold min-h-[42px]"
+          <label className="space-y-1">
+            <span className="block font-semibold text-[#171A17]">Recorte espacial (WGS 84 BBOX)</span>
+            <select
+              value={bboxPresetId}
+              onChange={(e) => {
+                setBboxPresetId(e.target.value);
+                setPage(1);
+              }}
+              className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20"
             >
-              <Search className="w-3.5 h-3.5" />
-              <span>Executar consulta</span>
-            </button>
+              {SPATIAL_BBOX_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="block font-semibold text-[#171A17]">Semântica espacial</span>
+            <select
+              value={spatialPredicate}
+              disabled={bboxPresetId === 'none'}
+              onChange={(e) => {
+                setSpatialPredicate(e.target.value as SpatialPredicate);
+                setPage(1);
+              }}
+              className="w-full px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20 disabled:opacity-50"
+            >
+              <option value="intersects">intersects — Interseção com o recorte</option>
+              <option value="contains">contains — Totalmente contido no recorte</option>
+              <option value="centroid">centroid — Centroide dentro do recorte</option>
+            </select>
+          </label>
+
+          <div className="flex items-end gap-2">
             <button
               type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1.5 border border-[var(--border)] px-3.5 py-2.5 text-xs font-medium min-h-[42px]"
+              onClick={() => execute(1)}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#142D28] text-[#C5F64A] hover:bg-[#004D32] cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Limpar</span>
+              <Play className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Executar</span>
             </button>
             {loading && (
               <button
                 type="button"
                 onClick={() => abortRef.current?.abort()}
-                className="inline-flex items-center gap-1 text-xs text-[#B42318] px-2 py-2"
+                className="inline-flex items-center gap-1 px-3 py-2 text-xs border border-[#991B1B]/40 text-[#991B1B] cursor-pointer"
               >
-                <XCircle className="w-4 h-4" />
+                <XCircle className="w-3.5 h-3.5" />
                 <span>Cancelar</span>
               </button>
             )}
           </div>
+        </div>
 
-          {/* Selective Export Actions */}
+        {/* Column Projection Selector (Demonstrates real payload reduction) */}
+        <div className="pt-4 border-t border-[#171A17]/10 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="text-xs font-semibold text-[#171A17] mb-2">
+              Seleção de atributos (projeção de colunas — reduz bytes transferidos sem alterar a contagem ou geometrias)
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+              {availableCols.map((col) => {
+                const checked = selectedCols.includes(col.key);
+                return (
+                  <label key={col.key} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedCols((prev) => [...prev, col.key]);
+                        } else if (selectedCols.length > 1) {
+                          setSelectedCols((prev) => prev.filter((k) => k !== col.key));
+                        }
+                      }}
+                      className="accent-[#004D32]"
+                    />
+                    <span>{col.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowApiSnippet((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#004D32] hover:underline shrink-0 cursor-pointer"
+          >
+            <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{showApiSnippet ? 'Ocultar equivalente API' : 'Ver equivalente API (/api/v1/query)'}</span>
+          </button>
+        </div>
+
+        {showApiSnippet && (
+          <div className="p-4 bg-[#142D28] text-[#E8EAE2] text-xs font-mono-data overflow-x-auto">
+            <div className="text-[#A6BBC4] mb-2">POST /api/v1/query · Content-Type: application/json</div>
+            <pre className="whitespace-pre-wrap">{JSON.stringify(buildPayload(page), null, 2)}</pre>
+          </div>
+        )}
+      </section>
+
+      {/* Transfer Efficiency & Selective Export Strip */}
+      {result && (
+        <section className="bg-[#142D28] text-[#E8EAE2] p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+            <div>
+              <span className="text-[#A6BBC4] block">Registros encontrados</span>
+              <span className="font-mono-data tabular-nums text-base font-semibold text-[#C5F64A]">
+                {result.totalMatching} / {result.totalUniverse}
+              </span>
+            </div>
+            <div>
+              <span className="text-[#A6BBC4] block">Volume transferido (esta consulta)</span>
+              <span className="font-mono-data tabular-nums text-base font-semibold">
+                {(result.transferMetrics.responseBytes / 1024).toFixed(2)} KB
+              </span>
+            </div>
+            <div>
+              <span className="text-[#A6BBC4] block">Redução vs. conjunto integral</span>
+              <span className="font-mono-data tabular-nums text-base font-semibold text-[#C5F64A]">
+                -{result.transferMetrics.reductionPct}%
+              </span>
+            </div>
+            <div>
+              <span className="text-[#A6BBC4] block">Execução / Cache</span>
+              <span className="font-mono-data tabular-nums text-base font-semibold">
+                {result.transferMetrics.executionMs} ms · {result.transferMetrics.cacheHit ? 'HIT' : 'MISS'}
+              </span>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">Exportar recorte:</span>
-            {(['csv', 'json', 'geojson', 'geoparquet'] as const).map((fmt) => (
+            <span className="text-xs text-[#A6BBC4] mr-1">Exportar seleção:</span>
+            {(['csv', 'json', 'geojson', 'xlsx'] as const).map((fmt) => (
               <button
                 key={fmt}
                 type="button"
-                onClick={() => void handleExport(fmt)}
-                className="inline-flex items-center gap-1 border border-[var(--border-strong)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)] px-3 py-2 text-xs font-mono font-semibold uppercase min-h-[38px]"
+                onClick={() => handleExport(fmt)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#E8EAE2]/12 hover:bg-[#C5F64A] hover:text-[#142D28] transition-colors cursor-pointer uppercase"
               >
-                <Download className="w-3 h-3" />
+                <Download className="w-3 h-3" aria-hidden="true" />
                 <span>{fmt}</span>
               </button>
             ))}
           </div>
-        </div>
-
-        {exportStatus && (
-          <p className="text-xs font-mono text-[#004D32] dark:text-[#C5F64A]">{exportStatus}</p>
-        )}
-      </form>
-
-      {/* Real Payload Efficiency Summary */}
-      {result && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--border)] border border-[var(--border)] text-xs tabular-nums">
-          <div className="bg-[var(--surface)] p-4">
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">Registros encontrados</span>
-            <p className="mt-1 font-display text-xl font-bold">{formatNumberPtBr(result.pagination.total)}</p>
-          </div>
-          <div className="bg-[var(--surface)] p-4">
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">Volume retornado</span>
-            <p className="mt-1 font-display text-xl font-bold">{formatBytes(result.telemetry.payloadBytes)}</p>
-          </div>
-          <div className="bg-[var(--surface)] p-4">
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">Redução vs base integral</span>
-            <p className="mt-1 font-display text-xl font-bold text-[#004D32] dark:text-[#C5F64A]">
-              {result.telemetry.estimatedReductionPct.toFixed(1).replace('.', ',')}%
-            </p>
-          </div>
-          <div className="bg-[var(--surface)] p-4">
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">Tempo no servidor</span>
-            <p className="mt-1 font-display text-xl font-bold">{result.telemetry.executionMs} ms</p>
-          </div>
-        </div>
+        </section>
       )}
 
-      {/* Results Table */}
-      <section className="border border-[var(--border)] bg-[var(--surface)]">
-        <div className="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-          {result && (
-            <ProvenanceInline
-              status={result.provenance.status as DataStatus}
-              source={result.provenance.source}
-              referenceDate={result.provenance.referenceDate}
-            />
-          )}
-          <div className="flex items-center gap-2 text-xs">
-            <label htmlFor="sort-col" className="text-[var(--text-muted)]">
-              Ordenar por:
-            </label>
-            <select
-              id="sort-col"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs"
-            >
-              {availableColumns.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
-              className="border border-[var(--border)] px-2 py-1 font-mono text-xs"
-            >
-              {sortDir === 'desc' ? 'DESC' : 'ASC'}
-            </button>
-          </div>
-        </div>
+      {/* Result Table */}
+      {error && <div className="p-4 bg-[#FEE2E2] text-[#991B1B] text-xs">{error}</div>}
 
-        {error && <div className="p-6 text-sm text-[#B42318]">{error}</div>}
-
-        {!error && result && result.items.length === 0 && (
-          <div className="p-10 text-center space-y-2">
-            <p className="font-display text-base font-semibold">Nenhum registro encontrado com os filtros atuais.</p>
-            <p className="text-xs text-[var(--text-muted)]">
-              {dataset === 'sicar-importados'
-                ? 'Importe um arquivo GeoJSON oficial baixado em car.gov.br no módulo Dados para consultá-lo aqui.'
-                : 'Amplie a faixa de área ou altere o operador para OR.'}
-            </p>
-          </div>
-        )}
-
-        {!error && result && result.items.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left border-collapse tabular-nums">
-              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] font-mono text-[11px] text-[var(--text-muted)]">
-                <tr>
-                  {selectedCols.map((colKey) => {
-                    const meta = availableColumns.find((c) => c.key === colKey);
-                    return (
-                      <th
-                        key={colKey}
-                        className={`px-4 py-3 whitespace-nowrap ${meta?.numeric ? 'text-right' : 'text-left'}`}
-                      >
-                        {meta?.label || colKey}
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {result.items.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-[var(--surface-subtle)]">
-                    {selectedCols.map((colKey) => {
-                      const meta = availableColumns.find((c) => c.key === colKey);
-                      const val = row[colKey];
-                      const formatted =
-                        typeof val === 'number'
-                          ? formatNumberPtBr(val, colKey.includes('Pct') || colKey.includes('Declarada') ? 1 : 0)
-                          : val === null || val === undefined
-                            ? '—'
-                            : String(val);
-                      return (
-                        <td
-                          key={colKey}
-                          className={`px-4 py-3 whitespace-nowrap ${
-                            meta?.numeric ? 'text-right font-mono' : 'text-left'
-                          }`}
-                        >
-                          {formatted}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Pagination */}
-        {result && result.pagination.totalPages > 1 && (
-          <div className="px-4 py-3 border-t border-[var(--border)] flex items-center justify-between text-xs">
-            <span className="font-mono text-[var(--text-muted)] tabular-nums">
-              Página {result.pagination.page} de {result.pagination.totalPages} ({result.pagination.total} registros)
-            </span>
-            <div className="flex gap-2">
+      {result && (
+        <section className="bg-[#FFFFFF] border border-[#171A17]/12">
+          <div className="px-5 py-3 border-b border-[#171A17]/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <ClassificationText classification={result.classification} />
+              <span aria-hidden="true">·</span>
+              <span className="text-[#5C6860]">Consulta {result.queryId}</span>
+              {result.spatialPredicateApplied && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-data text-[#004D32]">
+                    Semântica espacial: {result.spatialPredicateApplied}
+                  </span>
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="border border-[var(--border)] px-3 py-1.5 disabled:opacity-40"
+                className="px-2.5 py-1 border border-[#171A17]/20 disabled:opacity-40 cursor-pointer"
               >
                 Anterior
               </button>
+              <span className="font-mono-data tabular-nums">
+                Página {result.page} de {Math.max(1, Math.ceil(result.totalMatching / result.pageSize))}
+              </span>
               <button
                 type="button"
-                disabled={page >= result.pagination.totalPages}
+                disabled={page * result.pageSize >= result.totalMatching}
                 onClick={() => setPage((p) => p + 1)}
-                className="border border-[var(--border)] px-3 py-1.5 disabled:opacity-40"
+                className="px-2.5 py-1 border border-[#171A17]/20 disabled:opacity-40 cursor-pointer"
               >
                 Próxima
               </button>
             </div>
           </div>
-        )}
-      </section>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#F6F6F0] border-b border-[#171A17]/12">
+                  {result.columns.map((col) => {
+                    const meta = availableCols.find((c) => c.key === col);
+                    return (
+                      <th key={col} className="py-3 px-3 font-semibold text-[#171A17] whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (sortBy === col) {
+                              setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
+                            } else {
+                              setSortBy(col);
+                              setSortOrder('asc');
+                            }
+                          }}
+                          className="hover:text-[#004D32] cursor-pointer"
+                        >
+                          {meta?.label || col} {sortBy === col ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                        </button>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#171A17]/8">
+                {result.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={result.columns.length} className="py-8 px-4 text-center text-[#5C6860]">
+                      Nenhum registro encontrado para os filtros aplicados.
+                    </td>
+                  </tr>
+                ) : (
+                  result.rows.map((row, rIdx) => (
+                    <tr key={rIdx} className="hover:bg-[#F6F6F0]">
+                      {result.columns.map((col) => {
+                        const val = row[col];
+                        const isNum = typeof val === 'number';
+                        return (
+                          <td
+                            key={col}
+                            className={`py-2.5 px-3 whitespace-nowrap ${
+                              isNum ? 'font-mono-data tabular-nums text-right' : 'text-[#171A17]'
+                            }`}
+                          >
+                            {val === null || val === undefined
+                              ? '—'
+                              : isNum
+                                ? val.toLocaleString('pt-BR')
+                                : String(val)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="px-5 pb-4">
+            <ProvenanceDisclosure provenance={result.provenance} compact />
+          </div>
+        </section>
+      )}
+
+      {/* Local Saved Queries */}
+      {savedQueries.length > 0 && (
+        <section className="bg-[#FFFFFF] border border-[#171A17]/12 p-5">
+          <h2 className="text-xs font-semibold text-[#171A17] mb-3">Consultas salvas localmente</h2>
+          <ul className="divide-y divide-[#171A17]/8 text-xs">
+            {savedQueries.map((bm) => (
+              <li key={bm.id} className="py-2 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleDatasetChange(bm.dataset);
+                    if (typeof bm.params.search === 'string') setSearch(bm.params.search);
+                    if (typeof bm.params.mesoregion === 'string') setMesoregion(bm.params.mesoregion);
+                    if (typeof bm.params.region === 'string') setRegion(bm.params.region);
+                  }}
+                  className="text-left hover:text-[#004D32] font-medium cursor-pointer"
+                >
+                  {bm.label} · <span className="text-[#5C6860]">{new Date(bm.savedAt).toLocaleString('pt-BR')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeQueryBookmark(bm.id)}
+                  aria-label="Remover consulta salva"
+                  className="p-1 text-[#5C6860] hover:text-[#991B1B] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
-}
+};

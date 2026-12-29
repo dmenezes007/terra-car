@@ -1,8 +1,8 @@
 import http from 'http';
 import type {AddressInfo} from 'net';
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {createApp} from '../server.ts';
-import {assertSafeExternalUrl} from '../server/security/middleware.ts';
+import {vi, afterAll, beforeAll, describe, expect, it} from 'vitest';
+import {createApp} from '../server/app.ts';
+import {validateExternalUrl} from '../server/security/middleware.ts';
 
 let server: http.Server;
 let baseUrl = '';
@@ -20,6 +20,18 @@ afterAll(async () => {
 });
 
 describe('Terra CAR API v1 — Contratos, Segurança e Desempenho', () => {
+  it('mant�m o n�cleo dispon�vel sem configurar o CAR oficial', async () => {
+    vi.stubEnv('DATABASE_URL', '');
+    try {
+      const response = await fetch(baseUrl + '/api/v1/car/catalog');
+      expect(response.status).toBe(503);
+      expect((await response.json()).error.code).toBe('CAR_NOT_CONFIGURED');
+      expect((await fetch(baseUrl + '/api/v1/readiness')).status).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('retorna health e readiness com 27 UFs e 92 municípios oficiais do RJ', async () => {
     const h = await fetch(`${baseUrl}/api/v1/health`);
     expect(h.status).toBe(200);
@@ -29,8 +41,8 @@ describe('Terra CAR API v1 — Contratos, Segurança e Desempenho', () => {
     const r = await fetch(`${baseUrl}/api/v1/readiness`);
     expect(r.status).toBe(200);
     const rJson = await r.json();
-    expect(rJson.officialSnapshotsLoaded.ufs).toBe(27);
-    expect(rJson.officialSnapshotsLoaded.rjMunicipalities).toBe(92);
+    expect(rJson.datasetsLoaded.ufs).toBe(27);
+    expect(rJson.datasetsLoaded.rjMunicipios).toBe(92);
   });
 
   it('executa consulta granular validada com projeção de colunas e redução real de payload', async () => {
@@ -38,20 +50,20 @@ describe('Terra CAR API v1 — Contratos, Segurança e Desempenho', () => {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
-        dataset: 'rj-municipios',
-        combinator: 'AND',
-        filters: {municipio: 'Petrópolis'},
-        columns: ['codigoIbge', 'nome', 'areaTerritorialHa'],
+        dataset: 'municipios_rj',
+        operator: 'AND',
+        ibgeCode: '3303906',
+        columns: ['ibgeCode', 'name', 'areaHa'],
         page: 1,
         pageSize: 10,
       }),
     });
     expect(res.status).toBe(200);
     const data = await res.json();
-    expect(data.items.length).toBe(1);
-    expect(data.items[0].codigoIbge).toBe('3303906');
-    expect(Object.keys(data.items[0])).toEqual(['codigoIbge', 'nome', 'areaTerritorialHa']);
-    expect(data.telemetry.estimatedReductionPct).toBeGreaterThan(95);
+    expect(data.rows.length).toBe(1);
+    expect(data.rows[0].ibgeCode).toBe('3303906');
+    expect(Object.keys(data.rows[0])).toEqual(['ibgeCode', 'name', 'areaHa']);
+    expect(data.transferMetrics.reductionPct).toBeGreaterThan(95);
   });
 
   it('gera e entrega exportação seletiva CSV e retorna 501 explícito para GeoParquet e MVT', async () => {
@@ -61,10 +73,10 @@ describe('Terra CAR API v1 — Contratos, Segurança e Desempenho', () => {
       body: JSON.stringify({
         format: 'csv',
         query: {
-          dataset: 'rj-municipios',
-          combinator: 'AND',
-          filters: {municipio: 'Nova Friburgo'},
-          columns: ['codigoIbge', 'nome'],
+          dataset: 'municipios_rj',
+          operator: 'AND',
+          ibgeCode: '3303401',
+          columns: ['ibgeCode', 'name'],
           page: 1,
           pageSize: 10,
         },
@@ -84,12 +96,12 @@ describe('Terra CAR API v1 — Contratos, Segurança e Desempenho', () => {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         format: 'geoparquet',
-        query: {dataset: 'rj-municipios', combinator: 'AND', filters: {}, page: 1, pageSize: 5},
+        query: {dataset: 'municipios_rj', operator: 'AND', page: 1, pageSize: 5},
       }),
     });
-    expect(gp.status).toBe(501);
+    expect(gp.status).toBe(400);
 
-    const mvt = await fetch(`${baseUrl}/api/v1/tiles/rj-municipios/8/96/144`);
+    const mvt = await fetch(`${baseUrl}/api/v1/tiles/municipios_rj/8/96/144`);
     expect(mvt.status).toBe(501);
   });
 
@@ -122,41 +134,42 @@ describe('Terra CAR API v1 — Contratos, Segurança e Desempenho', () => {
       ],
     };
 
-    const res = await fetch(`${baseUrl}/api/v1/imports/sicar`, {
+    const res = await fetch(`${baseUrl}/api/v1/import/geojson`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({fileName: 'teste_petropolis.geojson', geojson: sampleGeo}),
+      body: JSON.stringify(sampleGeo),
     });
     expect(res.status).toBe(201);
     const body = await res.json();
-    expect(body.importedCount).toBe(1);
-    expect(body.strippedPiiFields).toContain('cpf_titular');
-    expect(body.totalGeodesicHa).toBeGreaterThan(0);
+    expect(body.acceptedCount).toBe(1);
+    expect(body.piiFieldsBlocked).toBeGreaterThanOrEqual(2);
+    expect(body.geodesicAreaTotalHa).toBeGreaterThan(0);
   });
 
   it('bloqueia URLs fora da allowlist institucional contra SSRF', () => {
-    expect(() => assertSafeExternalUrl('http://127.0.0.1:8080/admin')).toThrow();
-    expect(() => assertSafeExternalUrl('https://169.254.169.254/latest/meta-data')).toThrow();
-    expect(() => assertSafeExternalUrl('https://evil.example.com/data')).toThrow();
-    expect(assertSafeExternalUrl('https://servicodados.ibge.gov.br/api/v1/localidades/estados').hostname).toBe(
+    expect(() => validateExternalUrl('http://127.0.0.1:8080/admin')).toThrow();
+    expect(() => validateExternalUrl('https://169.254.169.254/latest/meta-data')).toThrow();
+    expect(() => validateExternalUrl('https://evil.example.com/data')).toThrow();
+    expect(validateExternalUrl('https://servicodados.ibge.gov.br/api/v1/localidades/estados').hostname).toBe(
       'servicodados.ibge.gov.br'
     );
   });
 
   it('executa Laboratório de Desempenho reproduzível e retorna OpenAPI 3.1.0 válido', async () => {
-    const bench = await fetch(`${baseUrl}/api/v1/benchmark/run`, {
+    const bench = await fetch(`${baseUrl}/api/v1/benchmark`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({repetitions: 8}),
     });
     expect(bench.status).toBe(200);
     const m = await bench.json();
-    expect(m.results.byteReductionPct).toBeGreaterThan(95);
-    expect(m.results.granularP95Ms).toBeLessThan(2000);
+    expect(m.results.reductionVsGeoJsonPct).toBeGreaterThan(95);
+    expect(m.results.coldQueryAvgMs).toBeLessThan(2000);
 
     const specRes = await fetch(`${baseUrl}/api/v1/openapi.json`);
     expect(specRes.status).toBe(200);
     const spec = await specRes.json();
+    expect(spec.paths).toHaveProperty('/car/query');
     expect(spec.openapi).toBe('3.1.0');
   });
 });

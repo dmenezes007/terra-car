@@ -1,133 +1,155 @@
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {lazy, Suspense, useEffect, useState} from 'react';
-import {BrowserRouter, Navigate, Route, Routes} from 'react-router-dom';
-import {AppShell} from './components/AppShell';
-import {PreferencesProvider} from './hooks/usePreferences';
-import {InicioPage} from './modules/inicio/InicioPage';
+import React, { Suspense, useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AppShell } from './app/AppShell';
+import { AppStateProvider } from './state/AppStateContext';
 
-// Code splitting for analytical, cartographic, and editorial modules (Section 29)
-const AtlasPage = lazy(() => import('./modules/atlas/AtlasPage').then((m) => ({default: m.AtlasPage})));
-const IndicadoresPage = lazy(() =>
-  import('./modules/indicadores/IndicadoresPage').then((m) => ({default: m.IndicadoresPage}))
+// Strict route-based lazy loading: Three.js + GSAP are NEVER loaded on analytical routes
+const ExperienceJourneyPage = React.lazy(() =>
+  import('./cinematic/ExperienceJourneyPage').then((m) => ({ default: m.ExperienceJourneyPage })),
 );
-const EvolucaoPage = lazy(() =>
-  import('./modules/evolucao/EvolucaoPage').then((m) => ({default: m.EvolucaoPage}))
+const AtlasPage = React.lazy(() =>
+  import('./modules/atlas/AtlasPage').then((m) => ({ default: m.AtlasPage })),
 );
-const ConsultaPage = lazy(() =>
-  import('./modules/consulta/ConsultaPage').then((m) => ({default: m.ConsultaPage}))
+const IndicadoresPage = React.lazy(() =>
+  import('./modules/indicadores/IndicadoresPage').then((m) => ({ default: m.IndicadoresPage })),
 );
-const NarrativasPage = lazy(() =>
-  import('./modules/narrativas/NarrativasPage').then((m) => ({default: m.NarrativasPage}))
+const EvolucaoPage = React.lazy(() =>
+  import('./modules/evolucao/EvolucaoPage').then((m) => ({ default: m.EvolucaoPage })),
 );
-const MonitorPage = lazy(() =>
-  import('./modules/monitor/MonitorPage').then((m) => ({default: m.MonitorPage}))
+const ConsultaPage = React.lazy(() =>
+  import('./modules/consulta/ConsultaPage').then((m) => ({ default: m.ConsultaPage })),
 );
-const SaberPage = lazy(() => import('./modules/saber/SaberPage').then((m) => ({default: m.SaberPage})));
-const DadosPage = lazy(() => import('./modules/dados/DadosPage').then((m) => ({default: m.DadosPage})));
-const FavoritosPage = lazy(() =>
-  import('./modules/complementares/ComplementaryPages').then((m) => ({default: m.FavoritosPage}))
+const NarrativasPage = React.lazy(() =>
+  import('./modules/narrativas/NarrativasPage').then((m) => ({ default: m.NarrativasPage })),
 );
-const PreferenciasPage = lazy(() =>
-  import('./modules/complementares/ComplementaryPages').then((m) => ({default: m.PreferenciasPage}))
+const MonitorPage = React.lazy(() =>
+  import('./modules/monitor/MonitorPage').then((m) => ({ default: m.MonitorPage })),
 );
-const SobrePage = lazy(() =>
-  import('./modules/complementares/ComplementaryPages').then((m) => ({default: m.SobrePage}))
+const SaberPage = React.lazy(() =>
+  import('./modules/saber/SaberPage').then((m) => ({ default: m.SaberPage })),
+);
+const DadosPage = React.lazy(() =>
+  import('./modules/dados/DadosPage').then((m) => ({ default: m.DadosPage })),
+);
+const MetodologiaPage = React.lazy(() =>
+  import('./modules/institucional/InstitutionalPages').then((m) => ({ default: m.MetodologiaPage })),
+);
+const TransparenciaPage = React.lazy(() =>
+  import('./modules/institucional/InstitutionalPages').then((m) => ({ default: m.TransparenciaPage })),
+);
+const SobrePage = React.lazy(() =>
+  import('./modules/institucional/InstitutionalPages').then((m) => ({ default: m.SobrePage })),
+);
+const AcessibilidadePage = React.lazy(() =>
+  import('./modules/institucional/InstitutionalPages').then((m) => ({ default: m.AcessibilidadePage })),
+);
+const PrivacidadePage = React.lazy(() =>
+  import('./modules/institucional/InstitutionalPages').then((m) => ({ default: m.PrivacidadePage })),
+);
+const SalaEvidenciasPage = React.lazy(() =>
+  import('./modules/evidencias/SalaEvidenciasPage').then((m) => ({ default: m.SalaEvidenciasPage })),
 );
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 60_000,
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
-
-function ModuleSkeleton() {
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-4">
-      <div className="h-8 w-64 bg-[var(--surface-subtle)] animate-pulse" />
-      <div className="h-4 w-96 max-w-full bg-[var(--surface-subtle)] animate-pulse" />
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4">
-        <div className="h-44 border border-[var(--border)] bg-[var(--surface)] animate-pulse" />
-        <div className="h-44 border border-[var(--border)] bg-[var(--surface)] animate-pulse" />
-        <div className="h-44 border border-[var(--border)] bg-[var(--surface)] animate-pulse" />
-      </div>
-    </div>
-  );
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [pathname]);
+  return null;
 }
 
-function PWAUpdateBanner() {
-  const [needRefresh, setNeedRefresh] = useState(false);
-  const [updateFn, setUpdateFn] = useState<(() => Promise<void>) | null>(null);
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
 
-  useEffect(() => {
-    let active = true;
-    import('virtual:pwa-register')
-      .then(({registerSW}) => {
-        if (!active) return;
-        const updateSW = registerSW({
-          onNeedRefresh() {
-            setNeedRefresh(true);
-          },
-        });
-        setUpdateFn(() => () => updateSW(true));
-      })
-      .catch(() => {
-        // Ignore if service worker registration is unavailable in environment
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error.message || 'Erro inesperado ao renderizar o módulo.' };
+  }
 
-  if (!needRefresh || !updateFn) return null;
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="max-w-2xl mx-auto px-6 py-20 text-center">
+          <h1 className="font-display text-2xl font-bold text-[#171A17]">
+            Não foi possível carregar esta visualização
+          </h1>
+          <p className="mt-3 text-sm text-[#434E46]">{this.state.message}</p>
+          <a
+            href="/atlas"
+            className="inline-block mt-6 px-4 py-2 text-sm font-medium bg-[#004D32] text-white rounded-lg hover:bg-[#003b26]"
+          >
+            Abrir Atlas geoespacial
+          </a>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const RouteFallback: React.FC<{ dark?: boolean }> = ({ dark = false }) => (
+  <div
+    className={`min-h-[60vh] flex items-center justify-center px-6 text-sm ${
+      dark ? 'bg-[#142D28] text-[#E8EAE2]/80' : 'text-[#5C6860]'
+    }`}
+  >
+    Carregando módulo Terra CAR...
+  </div>
+);
+
+function RoutedApp() {
+  const location = useLocation();
+  const isCinematicRoute = location.pathname === '/' || location.pathname === '/jornada';
 
   return (
-    <div
-      role="status"
-      className="fixed bottom-16 lg:bottom-4 right-4 z-50 bg-[#004D32] text-[#F6F6F0] border border-[#C5F64A] px-4 py-3 text-xs flex items-center gap-3"
-    >
-      <span>Nova versão da Terra CAR disponível.</span>
-      <button
-        type="button"
-        onClick={() => void updateFn()}
-        className="bg-[#C5F64A] text-[#171A17] px-3 py-1 font-semibold"
-      >
-        Atualizar
-      </button>
-    </div>
+    <AppShell cinematicMode={isCinematicRoute}>
+      <ScrollToTop />
+      <AppErrorBoundary>
+        <Suspense fallback={<RouteFallback dark={isCinematicRoute} />}>
+          <Routes>
+            {/* Experience Layer A — Immersive Journey */}
+            <Route path="/" element={<ExperienceJourneyPage />} />
+            <Route path="/jornada" element={<ExperienceJourneyPage />} />
+
+            {/* Experience Layer B — 8 Territorial Intelligence Modules */}
+            <Route path="/atlas" element={<AtlasPage />} />
+            <Route path="/indicadores" element={<IndicadoresPage />} />
+            <Route path="/evolucao" element={<EvolucaoPage />} />
+            <Route path="/consulta" element={<ConsultaPage />} />
+            <Route path="/narrativas" element={<NarrativasPage />} />
+            <Route path="/narrativas/:slug" element={<NarrativasPage />} />
+            <Route path="/monitor" element={<MonitorPage />} />
+            <Route path="/saber" element={<SaberPage />} />
+            <Route path="/dados" element={<DadosPage />} />
+
+            {/* Institutional & Governance Routes */}
+            <Route path="/metodologia" element={<MetodologiaPage />} />
+            <Route path="/transparencia" element={<TransparenciaPage />} />
+            <Route path="/sobre" element={<SobrePage />} />
+            <Route path="/acessibilidade" element={<AcessibilidadePage />} />
+            <Route path="/privacidade" element={<PrivacidadePage />} />
+            <Route path="/evidencias" element={<SalaEvidenciasPage />} />
+
+            {/* Catch-all fallback */}
+            <Route path="*" element={<Navigate to="/atlas" replace />} />
+          </Routes>
+        </Suspense>
+      </AppErrorBoundary>
+    </AppShell>
   );
 }
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <PreferencesProvider>
-        <BrowserRouter>
-          <AppShell>
-            <Suspense fallback={<ModuleSkeleton />}>
-              <Routes>
-                <Route path="/" element={<InicioPage />} />
-                <Route path="/atlas" element={<AtlasPage />} />
-                <Route path="/indicadores" element={<IndicadoresPage />} />
-                <Route path="/evolucao" element={<EvolucaoPage />} />
-                <Route path="/consulta" element={<ConsultaPage />} />
-                <Route path="/narrativas" element={<NarrativasPage />} />
-                <Route path="/monitor" element={<MonitorPage />} />
-                <Route path="/saber" element={<SaberPage />} />
-                <Route path="/dados" element={<DadosPage />} />
-                <Route path="/favoritos" element={<FavoritosPage />} />
-                <Route path="/preferencias" element={<PreferenciasPage />} />
-                <Route path="/sobre" element={<SobrePage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </Suspense>
-            <PWAUpdateBanner />
-          </AppShell>
-        </BrowserRouter>
-      </PreferencesProvider>
-    </QueryClientProvider>
+    <BrowserRouter>
+      <AppStateProvider>
+        <RoutedApp />
+      </AppStateProvider>
+    </BrowserRouter>
   );
 }

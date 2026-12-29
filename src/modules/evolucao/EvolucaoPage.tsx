@@ -1,106 +1,100 @@
-import {useQuery} from '@tanstack/react-query';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as echarts from 'echarts';
-import {Download, Pause, Play} from 'lucide-react';
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {useSearchParams} from 'react-router-dom';
-import {ProvenancePanel} from '../../design-system/components/ProvenancePanel';
-import {usePreferences} from '../../hooks/usePreferences';
-import {formatHa, formatNumberPtBr, formatPercent} from '../../lib/format';
-import {api} from '../../services/apiClient';
+import { Download, Pause, Play, RotateCcw } from 'lucide-react';
+import { ProvenanceDisclosure } from '../../components/ProvenanceDisclosure';
+import { terraCarApi } from '../../services/terraCarApi';
+import type { TimeSeriesDataset } from '../../types/terracar';
 
-export function EvolucaoPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const {prefs} = usePreferences();
-  const [territoryId, setTerritoryId] = useState(searchParams.get('territory') || 'uf-33');
-  const [yearFrom, setYearFrom] = useState(2015);
-  const [yearTo, setYearTo] = useState(2023);
-  const [activeYear, setActiveYear] = useState(2023);
-  const [playing, setPlaying] = useState(false);
+export const EvolucaoPage: React.FC = () => {
+  const [seriesList, setSeriesList] = useState<TimeSeriesDataset[]>([]);
+  const [selectedId, setSelectedId] = useState<string>('');
+  const [yearStart, setYearStart] = useState<number>(2014);
+  const [yearEnd, setYearEnd] = useState<number>(2023);
+  const [playbackYear, setPlaybackYear] = useState<number>(2023);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const chartRef = useRef<HTMLDivElement | null>(null);
 
-  const territoriesQuery = useQuery({
-    queryKey: ['territories-evolucao'],
-    queryFn: () => api.getTerritories({pageSize: 100}),
-  });
-
-  const seriesQuery = useQuery({
-    queryKey: ['timeseries', territoryId],
-    queryFn: () => api.getTimeSeries(territoryId),
-  });
-
-  // Temporal playback loop
   useEffect(() => {
-    if (!playing || prefs.reduceMotion) return;
-    const timer = setInterval(() => {
-      setActiveYear((y) => (y >= yearTo ? yearFrom : y + 1));
-    }, 900);
-    return () => clearInterval(timer);
-  }, [playing, yearFrom, yearTo, prefs.reduceMotion]);
+    terraCarApi
+      .getTimeSeries()
+      .then((res) => {
+        setSeriesList(res.series);
+        if (res.series.length > 0) {
+          setSelectedId(res.series[0].id);
+        }
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, []);
 
-  const primarySeries = seriesQuery.data?.series.find((s) => s.category === 'evolucao_uso_solo_agro');
-  const derivedSeries = seriesQuery.data?.series.find((s) => s.category === 'evolucao_indicadores_derivados');
-  const cadastralSeries = seriesQuery.data?.series.find((s) => s.category === 'evolucao_cadastral');
-  const refBasesSeries = seriesQuery.data?.series.find((s) => s.category === 'evolucao_bases_referencia');
+  const activeSeries = useMemo(
+    () => seriesList.find((s) => s.id === selectedId) || seriesList[0],
+    [seriesList, selectedId],
+  );
 
-  const filteredPoints = useMemo(() => {
-    return (primarySeries?.points || []).filter((p) => p.year >= yearFrom && p.year <= yearTo);
-  }, [primarySeries, yearFrom, yearTo]);
-
-  const pointFrom = filteredPoints.find((p) => p.year === yearFrom);
-  const pointTo = filteredPoints.find((p) => p.year === activeYear) || filteredPoints[filteredPoints.length - 1];
-  const deltaAbs =
-    pointFrom?.value !== null && pointFrom?.value !== undefined && pointTo?.value !== null && pointTo?.value !== undefined
-      ? pointTo.value - pointFrom.value
-      : null;
-  const deltaPct =
-    deltaAbs !== null && pointFrom?.value && pointFrom.value > 0
-      ? (deltaAbs / pointFrom.value) * 100
-      : null;
-
+  // Controllable temporal playback
   useEffect(() => {
-    if (!chartRef.current || filteredPoints.length === 0) return;
-    const chart = echarts.init(chartRef.current, undefined, {renderer: 'svg'});
-    const muted = prefs.theme === 'dark' ? '#95A295' : '#667067';
-    const grid = prefs.theme === 'dark' ? '#2A332A' : '#E2E6DE';
+    if (!isPlaying || !activeSeries) return;
+    const timer = window.setInterval(() => {
+      setPlaybackYear((prev) => {
+        if (prev >= 2023) {
+          setIsPlaying(false);
+          return 2023;
+        }
+        return prev + 1;
+      });
+    }, 650);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, activeSeries]);
+
+  // Render ECharts time series up to playbackYear
+  useEffect(() => {
+    if (!chartRef.current || !activeSeries) return;
+    const chart = echarts.init(chartRef.current);
+
+    const visiblePoints = activeSeries.points.filter((p) => p.year <= playbackYear);
 
     chart.setOption({
-      animation: !prefs.reduceMotion,
+      animationDuration: 300,
       tooltip: {
         trigger: 'axis',
         formatter: (params: unknown) => {
-          const p = (params as Array<{name: string; value: number | null}>)[0];
-          return `<strong>${p.name}</strong><br/>Área colhida: ${formatHa(p.value, 0)}`;
+          const item = (params as Array<{ name: string; value: number }>)[0];
+          return `<strong>Ano ${item.name}</strong><br/>Área colhida: ${item.value.toLocaleString('pt-BR')} ha`;
         },
       },
-      grid: {left: 72, right: 24, top: 20, bottom: 36},
+      grid: { left: 74, right: 28, top: 24, bottom: 36 },
       xAxis: {
         type: 'category',
-        data: filteredPoints.map((p) => String(p.year)),
-        axisLabel: {color: muted, fontFamily: 'IBM Plex Mono', fontSize: 11},
+        data: activeSeries.points.map((p) => String(p.year)),
+        axisLabel: { color: '#434E46' },
       },
       yAxis: {
         type: 'value',
-        axisLabel: {color: muted, fontFamily: 'IBM Plex Mono', fontSize: 10},
-        splitLine: {lineStyle: {color: grid}},
+        axisLabel: {
+          color: '#434E46',
+          formatter: (v: number) =>
+            v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${(v / 1000).toFixed(0)}k`,
+        },
+        splitLine: { lineStyle: { color: 'rgba(23,26,23,0.08)' } },
       },
       series: [
         {
-          name: 'Área colhida (ha)',
+          name: activeSeries.territoryName,
           type: 'line',
-          smooth: false,
-          symbol: 'circle',
-          symbolSize: (val: unknown, params: {name: string}) =>
-            Number(params.name) === activeYear ? 11 : 6,
-          lineStyle: {color: '#004D32', width: 2.5},
-          areaStyle: {color: 'rgba(0, 168, 59, 0.14)'},
-          itemStyle: {
-            color: (params: {name: string}) =>
-              Number(params.name) === activeYear ? '#C5F64A' : '#004D32',
-            borderColor: '#004D32',
-            borderWidth: 2,
+          smooth: 0.2,
+          symbolSize: 8,
+          data: visiblePoints.map((p) => p.value),
+          lineStyle: { color: '#004D32', width: 3 },
+          itemStyle: { color: '#00A83B', borderColor: '#142D28', borderWidth: 1.5 },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: 'rgba(0, 168, 59, 0.24)' },
+              { offset: 1, color: 'rgba(0, 168, 59, 0.02)' },
+            ]),
           },
-          data: filteredPoints.map((p) => p.value),
         },
       ],
     });
@@ -111,277 +105,217 @@ export function EvolucaoPage() {
       window.removeEventListener('resize', onResize);
       chart.dispose();
     };
-  }, [filteredPoints, activeYear, prefs.theme, prefs.reduceMotion]);
+  }, [activeSeries, playbackYear]);
+
+  const comparison = useMemo(() => {
+    if (!activeSeries) return null;
+    const pStart = activeSeries.points.find((p) => p.year === yearStart);
+    const pEnd = activeSeries.points.find((p) => p.year === yearEnd);
+    if (!pStart || !pEnd) return null;
+    const diff = pEnd.value - pStart.value;
+    const pct = pStart.value > 0 ? (diff / pStart.value) * 100 : 0;
+    return { pStart, pEnd, diff, pct };
+  }, [activeSeries, yearStart, yearEnd]);
 
   const handleExportCsv = () => {
-    if (!primarySeries) return;
+    if (!activeSeries) return;
     const lines = [
-      'ano,valor_hectares,variacao_absoluta_ha,variacao_percentual',
-      ...filteredPoints.map(
-        (p) => `${p.year},${p.value ?? ''},${p.absoluteChange ?? ''},${p.percentChange ?? ''}`
+      'ano,territorio,area_colhida_ha,variacao_absoluta_ha,variacao_percentual',
+      ...activeSeries.points.map(
+        (p) => `${p.year},"${activeSeries.territoryName}",${p.value},${p.absoluteChange ?? ''},${p.percentChange ?? ''}`,
       ),
     ];
-    const blob = new Blob([lines.join('\n')], {type: 'text/csv;charset=utf-8'});
+    const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `terra-car-evolucao-${territoryId}.csv`;
+    a.download = `terracar-evolucao-${activeSeries.territoryId}-2014-2023.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
+  if (loading || !activeSeries) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-12 text-sm text-[#5C6860]">
+        Carregando séries históricas verificadas (IBGE PAM 2014–2023)...
+      </div>
+    );
+  }
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-      <header className="pb-6 border-b border-[var(--border)] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#171A17]/12">
         <div>
-          <p className="font-mono text-xs text-[var(--text-muted)]">Módulo Evolução · Análise Temporal Documentada</p>
-          <h1 className="display-section mt-1">Séries históricas e transformações</h1>
-          <p className="mt-2 text-sm text-[var(--text-secondary)] max-w-2xl">
-            Separação metodológica rigorosa entre evolução agrícola/uso do solo (IBGE PAM 2015–2023),
-            indicadores derivados, versionamento de bases de referência e evolução cadastral do SICAR.
+          <div className="text-xs font-mono-data text-[#004D32]">
+            Módulo 03 · Inteligência Temporal · Série Oficial Verificada (2014–2023)
+          </div>
+          <h1 className="headline-chapter text-[#142D28] mt-1">Evolução Territorial</h1>
+          <p className="mt-2 text-sm text-[#434E46] max-w-2xl leading-relaxed">
+            Análise histórica baseada em observações oficiais anuais do IBGE (Pesquisa Agrícola Municipal — Agregado 5457). Distinção explícita entre dinâmica de uso agrícola e evolução cadastral do CAR.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Selecionar território para série histórica"
-            value={territoryId}
-            onChange={(e) => {
-              setTerritoryId(e.target.value);
-              setSearchParams({territory: e.target.value}, {replace: true});
-            }}
-            className="border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold min-h-[42px]"
-          >
-            <option value="BR">Brasil (Total 27 UFs)</option>
-            <option value="uf-33">Estado do Rio de Janeiro (UF 33 — Piloto)</option>
-            <optgroup label="Municípios do Piloto RJ">
-              {territoriesQuery.data?.items
-                .filter((t) => t.nivel === 'municipio')
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.nome} (IBGE {m.codigoIbge})
-                  </option>
-                ))}
-            </optgroup>
-            <optgroup label="Unidades da Federação">
-              {territoriesQuery.data?.items
-                .filter((t) => t.nivel === 'uf' && t.codigoIbge !== '33')
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.nome} ({u.sigla})
-                  </option>
-                ))}
-            </optgroup>
-          </select>
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#142D28] text-[#E8EAE2] hover:bg-[#004D32] transition-colors cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Exportar série CSV</span>
+        </button>
+      </div>
 
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold min-h-[42px]"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Exportar CSV</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Temporal Controls & Before/After Comparison */}
-      <section className="border border-[var(--border)] bg-[var(--surface)] p-5 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
-          <div>
-            <span className="font-mono text-[11px] text-[#004D32] dark:text-[#C5F64A]">
-              01 · Evolução da área colhida agrícola (IBGE PAM)
-            </span>
-            <h2 className="font-display text-lg font-bold mt-0.5">
-              {primarySeries?.territoryName || 'Carregando...'}
-            </h2>
+      {/* Territory Switcher + Playback Bar */}
+      <div className="bg-[#FFFFFF] border border-[#171A17]/12 p-6 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap gap-2">
+            {seriesList.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setSelectedId(s.id)}
+                className={`px-3.5 py-2 text-xs font-semibold cursor-pointer transition-colors ${
+                  activeSeries.id === s.id
+                    ? 'bg-[#142D28] text-[#C5F64A]'
+                    : 'bg-[#F6F6F0] text-[#171A17] hover:bg-[#DFE9D4]'
+                }`}
+              >
+                {s.territoryName} ({s.category === 'uso_agricola' ? 'Uso agrícola IBGE' : s.category})
+              </button>
+            ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <label className="flex items-center gap-1.5">
-              <span className="text-[var(--text-muted)]">De:</span>
-              <select
-                value={yearFrom}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setYearFrom(v);
-                  if (v > yearTo) setYearTo(v);
-                  if (activeYear < v) setActiveYear(v);
-                }}
-                className="border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 font-mono"
-              >
-                {[2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022].map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-1.5">
-              <span className="text-[var(--text-muted)]">Até:</span>
-              <select
-                value={yearTo}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setYearTo(v);
-                  if (v < yearFrom) setYearFrom(v);
-                  if (activeYear > v) setActiveYear(v);
-                }}
-                className="border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 font-mono"
-              >
-                {[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023].map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </label>
-
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setPlaying((p) => !p)}
-              disabled={prefs.reduceMotion}
-              className="inline-flex items-center gap-1.5 bg-[#004D32] text-[#C5F64A] px-3.5 py-2 font-semibold disabled:opacity-40"
+              onClick={() => {
+                if (playbackYear >= 2023) setPlaybackYear(2014);
+                setIsPlaying((p) => !p);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#DFE9D4] text-[#004D32] hover:bg-[#C5F64A]/60 cursor-pointer"
             >
-              {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span>{playing ? 'Pausar' : 'Reproduzir'}</span>
+              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span>{isPlaying ? 'Pausar linha do tempo' : 'Reproduzir década'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                setPlaybackYear(2023);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-[#171A17]/20 hover:bg-[#F6F6F0] cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>2023</span>
             </button>
           </div>
         </div>
 
-        {/* Timeline Scrubber */}
-        <div>
-          <div className="flex justify-between font-mono text-xs mb-1.5 tabular-nums">
-            <span className="text-[var(--text-muted)]">Linha do tempo interativa</span>
-            <span className="font-semibold text-[#004D32] dark:text-[#C5F64A]">Ano focado: {activeYear}</span>
-          </div>
+        {/* Interactive Scrubber */}
+        <div className="flex items-center gap-4">
+          <span className="text-xs font-mono-data text-[#5C6860]">2014</span>
           <input
             type="range"
-            aria-label="Selecionar ano na linha do tempo"
-            min={yearFrom}
-            max={yearTo}
-            step={1}
-            value={activeYear}
+            min={2014}
+            max={2023}
+            value={playbackYear}
+            aria-label="Selecionar ano da linha do tempo"
             onChange={(e) => {
-              setPlaying(false);
-              setActiveYear(Number(e.target.value));
+              setIsPlaying(false);
+              setPlaybackYear(Number(e.target.value));
             }}
-            className="w-full accent-[#004D32]"
+            className="flex-1 accent-[#004D32]"
           />
+          <span className="text-xs font-mono-data font-semibold text-[#142D28] tabular-nums w-12 text-right">
+            {playbackYear}
+          </span>
         </div>
 
-        {/* Before & After Comparison Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-px bg-[var(--border)] border border-[var(--border)] tabular-nums">
-          <div className="bg-[var(--bg)] p-4">
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">Antes ({yearFrom})</p>
-            <p className="mt-1 font-display text-2xl font-bold">{formatHa(pointFrom?.value, 0)}</p>
+        <div ref={chartRef} className="w-full h-[340px]" aria-label="Série histórica interativa ECharts 2014 a 2023" />
+
+        {/* Before & After Comparison Panel */}
+        <div className="pt-5 border-t border-[#171A17]/12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-5 flex flex-wrap items-center gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="block font-semibold text-[#434E46]">Ano inicial (Antes)</span>
+              <select
+                value={yearStart}
+                onChange={(e) => setYearStart(Number(e.target.value))}
+                className="px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20 font-mono-data"
+              >
+                {activeSeries.points.map((p) => (
+                  <option key={p.year} value={p.year}>{p.year}</option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="block font-semibold text-[#434E46]">Ano final (Depois)</span>
+              <select
+                value={yearEnd}
+                onChange={(e) => setYearEnd(Number(e.target.value))}
+                className="px-3 py-2 bg-[#F6F6F0] border border-[#171A17]/20 font-mono-data"
+              >
+                {activeSeries.points.map((p) => (
+                  <option key={p.year} value={p.year}>{p.year}</option>
+                ))}
+              </select>
+            </label>
           </div>
-          <div className="bg-[var(--bg)] p-4">
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">Ano focado ({activeYear})</p>
-            <p className="mt-1 font-display text-2xl font-bold">{formatHa(pointTo?.value, 0)}</p>
-          </div>
-          <div className="bg-[var(--bg)] p-4">
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">Variação no período</p>
-            <p className="mt-1 font-display text-2xl font-bold">
-              {deltaAbs !== null ? `${deltaAbs >= 0 ? '+' : ''}${formatHa(deltaAbs, 0)}` : '—'}
-              {deltaPct !== null && (
-                <span className="ml-2 text-sm font-mono text-[var(--text-secondary)]">
-                  ({deltaPct >= 0 ? '+' : ''}
-                  {formatPercent(deltaPct, 1)})
-                </span>
-              )}
-            </p>
-          </div>
+
+          {comparison && (
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <div className="text-xs text-[#5C6860]">Em {yearStart}</div>
+                <div className="font-mono-data tabular-nums text-lg font-semibold text-[#171A17]">
+                  {comparison.pStart.value.toLocaleString('pt-BR')} ha
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#5C6860]">Em {yearEnd}</div>
+                <div className="font-mono-data tabular-nums text-lg font-semibold text-[#171A17]">
+                  {comparison.pEnd.value.toLocaleString('pt-BR')} ha
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#5C6860]">Variação no período</div>
+                <div
+                  className={`font-mono-data tabular-nums text-lg font-semibold ${
+                    comparison.diff >= 0 ? 'text-[#004D32]' : 'text-[#9A5B00]'
+                  }`}
+                >
+                  {comparison.diff >= 0 ? '+' : ''}
+                  {comparison.diff.toLocaleString('pt-BR')} ha ({comparison.pct >= 0 ? '+' : ''}
+                  {comparison.pct.toFixed(1)}%)
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div ref={chartRef} className="w-full h-[320px]" role="img" aria-label="Gráfico de evolução da área colhida de 2015 a 2023" />
+        <ProvenanceDisclosure provenance={activeSeries.provenance} />
+      </div>
 
-        {/* Accessible Yearly Table */}
-        <div className="overflow-x-auto border-t border-[var(--border)] pt-4">
-          <table className="w-full text-xs text-left border-collapse tabular-nums">
-            <thead className="font-mono text-[11px] text-[var(--text-muted)] border-b border-[var(--border)]">
-              <tr>
-                <th className="py-2 pr-4">Ano</th>
-                <th className="py-2 px-4 text-right">Área colhida (ha)</th>
-                <th className="py-2 px-4 text-right">Variação anual (ha)</th>
-                <th className="py-2 px-4 text-right">Variação anual (%)</th>
-                <th className="py-2 pl-4 text-right">Índice Base 100</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border)]">
-              {filteredPoints.map((pt) => {
-                const idxPt = derivedSeries?.points.find((d) => d.year === pt.year);
-                return (
-                  <tr
-                    key={pt.year}
-                    className={pt.year === activeYear ? 'bg-[var(--surface-subtle)] font-semibold' : ''}
-                  >
-                    <td className="py-2 pr-4 font-mono">{pt.year}</td>
-                    <td className="py-2 px-4 text-right">{formatHa(pt.value, 0)}</td>
-                    <td className="py-2 px-4 text-right">
-                      {pt.absoluteChange !== null
-                        ? `${pt.absoluteChange >= 0 ? '+' : ''}${formatNumberPtBr(pt.absoluteChange, 0)}`
-                        : '—'}
-                    </td>
-                    <td className="py-2 px-4 text-right">
-                      {pt.percentChange !== null
-                        ? `${pt.percentChange >= 0 ? '+' : ''}${formatPercent(pt.percentChange, 1)}`
-                        : '—'}
-                    </td>
-                    <td className="py-2 pl-4 text-right font-mono">
-                      {idxPt?.value !== null && idxPt?.value !== undefined
-                        ? formatNumberPtBr(idxPt.value, 1)
-                        : '—'}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      {/* Honest Transparency Block on Historical CAR & Land Cover Datasets */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-[#171A17]/12 border border-[#171A17]/12">
+        <div className="bg-[#FFFFFF] p-5">
+          <div className="text-xs font-semibold text-[#004D32]">Uso agrícola (Integrado — Oficial IBGE)</div>
+          <p className="mt-2 text-xs text-[#434E46] leading-relaxed">
+            Série anual completa 2014–2023 da Pesquisa Agrícola Municipal (Agregado 5457) verificada diretamente na API oficial do IBGE.
+          </p>
         </div>
-
-        {primarySeries && <ProvenancePanel provenance={primarySeries.provenance} />}
-      </section>
-
-      {/* Explicit Separation: Cadastral Evolution (Unavailable) vs Reference Bases */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {cadastralSeries && (
-          <section className="border border-[var(--border)] bg-[var(--surface)] p-5">
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">
-              02 · Evolução Cadastral (SICAR / CAR)
-            </span>
-            <h2 className="font-display text-lg font-bold mt-1">{cadastralSeries.title}</h2>
-            <p className="mt-3 text-sm text-[var(--text-secondary)] leading-relaxed">
-              {cadastralSeries.unavailabilityReason}
-            </p>
-            <ProvenancePanel provenance={cadastralSeries.provenance} />
-          </section>
-        )}
-
-        {refBasesSeries && (
-          <section className="border border-[var(--border)] bg-[var(--surface)] p-5">
-            <span className="font-mono text-[11px] text-[#004D32] dark:text-[#C5F64A]">
-              03 · Evolução das Bases de Referência
-            </span>
-            <h2 className="font-display text-lg font-bold mt-1">{refBasesSeries.title}</h2>
-            <ul className="mt-3 space-y-2 text-xs text-[var(--text-secondary)]">
-              <li className="flex justify-between border-b border-[var(--border)] pb-2">
-                <span className="font-mono">2017</span>
-                <span>Censo Agropecuário IBGE (Agregado 6878 — Definitivo)</span>
-              </li>
-              <li className="flex justify-between border-b border-[var(--border)] pb-2">
-                <span className="font-mono">2022</span>
-                <span>Censo Demográfico IBGE (Agregado 4714 — População)</span>
-              </li>
-              <li className="flex justify-between pb-1">
-                <span className="font-mono">2023</span>
-                <span>Produção Agrícola Municipal IBGE (Agregado 5457) + Malha v3</span>
-              </li>
-            </ul>
-            <ProvenancePanel provenance={refBasesSeries.provenance} />
-          </section>
-        )}
+        <div className="bg-[#FFFFFF] p-5">
+          <div className="text-xs font-semibold text-[#9A5B00]">Cobertura do solo (MapBiomas — Modo B / Importação)</div>
+          <p className="mt-2 text-xs text-[#434E46] leading-relaxed">
+            Séries raster de 30 m (1985–presente) não foram inventadas nem sintetizadas neste protótipo; requerem ingestão batch de coleção oficial MapBiomas.
+          </p>
+        </div>
+        <div className="bg-[#FFFFFF] p-5">
+          <div className="text-xs font-semibold text-[#5C6860]">Evolução cadastral SICAR (Credenciais / Importação)</div>
+          <p className="mt-2 text-xs text-[#434E46] leading-relaxed">
+            Variações de contagem cadastral no SICAR nunca devem ser confundidas com mudança ambiental física. Disponível mediante importação oficial ou Conecta gov.br.
+          </p>
+        </div>
       </div>
     </div>
   );
-}
+};

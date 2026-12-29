@@ -1,0 +1,61 @@
+# Terra CAR — Modo B (Produção e Escala Nacional)
+# ATENÇÃO: Esta configuração está PREPARADA para implantação em infraestrutura própria
+# (Docker / Kubernetes / Cloud Run + PostgreSQL/PostGIS + Redis + Martin Vector Tiles).
+# Ela NÃO está em execução no ambiente efêmero do AI Studio (Modo A).
+
+services:
+  postgis:
+    image: postgis/postgis:16-3.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-terracar}
+      POSTGRES_USER: ${POSTGRES_USER:-terracar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ambiente}
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+      - ./postgres-postgis-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./car-schema.sql:/docker-entrypoint-initdb.d/10-car-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-terracar} -d ${POSTGRES_DB:-terracar}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+
+  martin:
+    image: ghcr.io/maplibre/martin:v0.14.2
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-terracar}:${POSTGRES_PASSWORD}@postgis:5432/${POSTGRES_DB:-terracar}
+    ports:
+      - "3001:3000"
+
+  terracar-app:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      TERRACAR_MODE: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-terracar}:${POSTGRES_PASSWORD}@postgis:5432/${POSTGRES_DB:-terracar}
+      REDIS_URL: redis://redis:6379
+      MARTIN_TILES_URL: http://martin:3000
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgis_data:

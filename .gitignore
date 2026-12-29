@@ -10,3 +10,4 @@ coverage/
 .aistudio/
 public/assets/aistudio/
 .car-staging/
+bun.lock

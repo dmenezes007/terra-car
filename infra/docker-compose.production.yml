@@ -12,7 +12,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgres://terracar:${POSTGRES_PASSWORD:-change_me}@postgis:5432/terracar
+      DATABASE_URL: postgres://terracar:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}@postgis:5432/terracar
       REDIS_URL: redis://valkey:6379
     depends_on:
       - postgis
@@ -23,7 +23,7 @@ services:
     environment:
       POSTGRES_DB: terracar
       POSTGRES_USER: terracar
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
     volumes:
       - postgis_data:/var/lib/postgresql/data
       - ./car-schema.sql:/docker-entrypoint-initdb.d/10-car-schema.sql:ro

@@ -1,70 +1,75 @@
-# Terra CAR
+# Terra CAR — Plataforma Aberta de Inteligência Territorial e Acesso Granular ao CAR
 
-**Inteligência territorial aberta.**  
-*Conhecer a terra. Transformar o futuro.*
-
-Plataforma Aberta de Inteligência Territorial e Democratização dos Dados do Cadastro Ambiental Rural, desenvolvida como solução independente para o **InovaCAR** (Enap e instituições parceiras — Desafio 3).
-
-> **Aviso institucional:** A Terra CAR é uma iniciativa independente em desenvolvimento para o InovaCAR e não constitui plataforma oficial do Governo Federal.
+> **Aviso de Independência Institucional:** Terra CAR é uma solução tecnológica independente e de código aberto (proposta sob licença **Apache-2.0**), desenvolvida com foco no **Desafio 3 — Ampliando o acesso aos dados do CAR** do **InovaCAR — Ciclo 1 (Edital nº 299/2026)**. Não representa nem substitui sistema oficial do Governo Federal, do Ministério da Gestão e da Inovação em Serviços Públicos (MGI), do Serviço Florestal Brasileiro (SFB), da Enap, da FBDS ou do Impact Hub Brasil.
 
 ---
 
-## Arquitetura e Modalidades de Execução
+## 1. Visão Geral
 
-A solução adota separação explícita entre duas modalidades:
+O **Terra CAR** responde diretamente à pergunta central do **Desafio 3 do InovaCAR**:
 
-1. **Modalidade Protótipo Funcional (ativa nesta instância):** Backend Node.js/Express + TypeScript + dados oficiais verificados do IBGE (27 UFs e 92 municípios do território-piloto Estado do Rio de Janeiro) + cálculo geodésico elipsoidal WGS84 (`@turf/turf`) + cache em memória com ETag + API REST OpenAPI 3.1 + PWA instalável + importação manual legítima de arquivos GeoJSON do SICAR.
-2. **Atlas geoespacial do CAR:** Com PostgreSQL/PostGIS configurado e edições oficiais ingeridas, disponibiliza tiles vetoriais, camadas declaradas, concentração de cadastros, comparações e seleção espacial. O Docker Compose oferece uma implantação independente. [Configuração e ingestão](docs/CAR.md).
+> *"Como podemos ampliar e simplificar o acesso aos dados do CAR, disponibilizando um conjunto mais abrangente de informações de forma ágil, transparente e intuitiva, com alta disponibilidade, requisitos burocráticos mínimos e baixo processamento operacional para o sistema?"*
 
-## Módulos da Plataforma
+A plataforma combina duas camadas integradas:
 
-- **Início:** Visão editorial, indicadores oficiais IBGE, navegação por território e destaque de narrativas.
-- **Atlas:** Explorador cartográfico MapLibre GL JS com malhas oficiais IBGE (RJ e Brasil), camada demonstrativa opt-in claramente rotulada, medição geodésica de distância e área (WGS84), exportação por bounding box e compartilhamento por deep link.
-- **Indicadores:** Infografia interativa em Apache ECharts com cross-filtering, alternativas tabulares acessíveis e comparação territorial lado a lado.
-- **Evolução:** Séries históricas reais IBGE PAM (2015–2023), reprodução temporal, comparação antes/depois e separação explícita de séries cadastrais SICAR ainda indisponíveis.
-- **Consulta:** Construtor granular *Consulta Inteligente* com operadores AND/OR, projeção de colunas, telemetria real de bytes transferidos e exportação seletiva (CSV, JSON e GeoJSON).
-- **Narrativas:** Motor editorial estruturado em JSON com 4 narrativas interativas e ilustrações vetoriais autorais.
-- **Monitor:** Métricas técnicas reais da aplicação e **Laboratório de Desempenho** reproduzível.
-- **Saber:** Biblioteca regulatória determinística (Lei nº 12.651/2012, Decretos nº 7.830/2012 e 8.235/2014, Lei nº 14.932/2024) sem dependência de IA generativa.
-- **Dados:** Catálogo de datasets, dicionário de atributos, registro de conectores com verificação HTTP ao vivo (allowlist), importador oficial SICAR com anonimização LGPD e playground OpenAPI 3.1.
+- **Camada A — Experiência Imersiva 3D (`/`, `/jornada`):** narrativa territorial em cinco movimentos reversíveis (WebGL/Three.js + GSAP ScrollTrigger), com fallback acessível WCAG sem WebGL e respeito a `prefers-reduced-motion`. O motor 3D é carregado sob demanda apenas na rota da jornada.
+- **Camada B — 8 Módulos de Inteligência Territorial + Sala de Evidências:**
+  1. **Atlas (`/atlas`)** — exploração cartográfica com MapLibre GL JS, controle de camadas, área geodésica WGS 84 e importação controlada de GeoJSON para quarentena.
+  2. **Indicadores (`/indicadores`)** — estatísticas determinísticas (IBGE 27 UFs e 92 municípios do RJ) com metodologia, denominador e limitações.
+  3. **Evolução (`/evolucao`)** — séries históricas verificadas IBGE PAM 2014–2023.
+  4. **Consulta (`/consulta`)** — motor de consultas granulares (`AND`/`OR`, semântica espacial explícita `intersects`/`contains`/`centroid`, projeção de colunas, URL reproduzível, equivalente API e exportação seletiva em **CSV UTF-8 BOM**, **JSON**, **GeoJSON** e **OOXML `.xlsx` binário real**).
+  5. **Narrativas (`/narrativas`)** — storytelling territorial estruturado.
+  6. **Monitor (`/monitor`)** — telemetria real da instância, sondagem de conectores públicos (allowlist), benchmark reproduzível (Cenário A vs. Cenário B) e trilha de quarentena de ingestão.
+  7. **Saber (`/saber`)** — base determinística sobre legislação ambiental vigente (Lei nº 12.651/2012, LGPD, resoluções).
+  8. **Dados (`/dados`)** — catálogo de datasets, dicionário de campos e especificação **OpenAPI 3.1.0** (`/api/v1/openapi.json`).
+  9. **Sala de Evidências (`/evidencias`)** — painel de verificação ao vivo para avaliação no InovaCAR (Critérios do Edital nº 299/2026, prova espacial ao vivo, benchmark, adaptador PostGIS, governança LGPD, TCO em 3 cenários e matriz honesta de maturidade).
+  10. **Perspectivas:** barra transversal de contexto que adapta orientações para 5 perfis (Administração Pública, Pesquisa e Academia, Meio Ambiente e Restauração, Crédito Sustentável e Conformidade — sem pontuação/aprovação automatizada de crédito — e Sociedade).
 
-## Execução Local
+---
+
+## 2. Modos de Operação (Transparência Técnica)
+
+- **Modo A — Protótipo Funcional (Atual / AI Studio):** executa sobre snapshots oficiais verificados do IBGE (27 UFs, 92 municípios do RJ, PAM 2014–2023) e 24 parcelas demonstrativas explicitamente rotuladas como `demonstration` (não oficiais), com Express + cache em memória + ETag.
+- **Atlas do CAR com PostGIS** — O painel em /atlas consulta edições publicadas via /api/v1/car. Configure DATABASE_URL, aplique infra/car-schema.sql e siga o [guia de ingestão](docs/CAR.md). Consulte [Oracle ARM64](docs/ORACLE.md) para implantação. A rota /api/v1/car/catalog verifica a conexão e lista as edições. Sem banco, ela retorna 503 e o núcleo continua acessível. As rotas /api/v1/query e /api/v1/exports usam amostras em memória. Para polígonos oficiais, use /api/v1/car/query e /api/v1/car/export. Tiles MVT usam /api/v1/car/tiles/{snapshot}/{layer}/{z}/{x}/{y}.mvt.
+
+---
+
+## 3. Execução Local e Testes
 
 ```bash
-npm install
-cp .env.example .env
+# Instalar dependências
+npm ci
+
+# Executar em modo de desenvolvimento (porta 3000)
 npm run dev
-```
 
-Acesse `http://localhost:3000`.
+# Executar suíte automatizada de testes (Vitest)
+npm test
 
-### Build e Testes Automatizados
-
-```bash
+# Verificação de tipos TypeScript
 npm run lint
-npm run test
+
+# Build de produção
 npm run build
-npm start
 ```
 
-## Publicação na Vercel
+Consulte `.env.example` para as variáveis de ambiente (`TERRACAR_ADMIN_TOKEN` para promoção administrativa de lotes em quarentena e `DATABASE_URL` para Modo B PostGIS).
 
-Importe o repositório `dmenezes007/terra-car` como projeto Vite usando Node.js 22. A Vercel usa o `vercel.json` para servir o frontend estático de `dist`, direcionar `/api/*` ao Express e abrir as rotas do React Router por link direto. Os arquivos em `data/official/` são incluídos na função da API.
+---
 
-O protótipo funciona com os dados incluídos no repositório. As variáveis opcionais estão em `.env.example`. O cache, as métricas e os resultados do Laboratório de Desempenho ficam na memória de cada instância e podem ser reiniciados pela plataforma.
+## 4. Índice da Documentação Técnica e de Candidatura InovaCAR
 
-Após o deploy, verifique `/atlas`, `/api/v1/health` e `/api/v1/openapi.json` no domínio publicado.
-
-## Implantação com Docker (Produção Independente)
-
-```bash
-docker compose -f infra/docker-compose.production.yml up --build
-```
-
-Consulte `docs/ARCHITECTURE.md` para detalhes de arquitetura, segurança, privacidade, acessibilidade e estimativas financeiras por estágio de escala.
-
-## Licença
-
-Código original candidato à licença **Apache 2.0**. Bases oficiais permanecem sob suas licenças originais (Dados Abertos Gov.br / IBGE, ODbL/OpenStreetMap, CC BY-SA 4.0).
-
-Para implantação Arm64 na Oracle Cloud, consulte [Oracle Always Free](docs/ORACLE.md).
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Arquitetura Modo A / Modo B, separação de camadas e fluxos
+- [`docs/DATA_CATALOG.md`](docs/DATA_CATALOG.md) — Catálogo de fontes verificadas, limitações e classificações
+- [`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md) — Dicionário completo de atributos e unidades
+- [`docs/DATA_GOVERNANCE.md`](docs/DATA_GOVERNANCE.md) — Pipeline de ingestão, quarentena, auditoria e promoção administrativa
+- [`docs/SECURITY.md`](docs/SECURITY.md) — Modelo de ameaças, LGPD, allowlists, fail-closed e segurança de exportações
+- [`docs/INTEROPERABILITY.md`](docs/INTEROPERABILITY.md) — OpenAPI 3.1.0, RFC 7946, OOXML ECMA-376 e roadmap OGC/DCAT/STAC
+- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) — Protocolo de benchmark reproduzível (Cenário A vs. Cenário B)
+- [`docs/ACCESSIBILITY.md`](docs/ACCESSIBILITY.md) — Conformidade WCAG 2.1 AA, teclado, fallback 3D e movimento reduzido
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Guia de implantação (Modo A e Modo B PostGIS)
+- [`docs/SUSTAINABILITY.md`](docs/SUSTAINABILITY.md) — TCO transparente em 3 cenários e sustentabilidade aberta
+- [`docs/INOVACAR_COMPLIANCE.md`](docs/INOVACAR_COMPLIANCE.md) — Matriz de rastreabilidade do Edital nº 299/2026 (Desafio 3)
+- [`docs/INOVACAR_PITCH.md`](docs/INOVACAR_PITCH.md) — Roteiro de pitch institucional (~2m55s)
+- [`docs/INOVACAR_DEMO.md`](docs/INOVACAR_DEMO.md) — Roteiro de demonstração técnica ao vivo (~2m55s)
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — Cronograma Jan–Jun 2027 e guia de perguntas/respostas para banca de 15 min
