@@ -1,7 +1,7 @@
 import {Router} from 'express';
 import {readFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import {inflateSync} from 'node:zlib';
+import {inflateSync,gunzipSync} from 'node:zlib';
 import {z} from 'zod';
 import summary from '../../data/national/summary.json' with {type:'json'};
 import history from '../../data/national/history.json' with {type:'json'};
@@ -58,7 +58,7 @@ async function wfs({uf,theme,bbox,start}:z.infer<typeof schema>):Promise<Page>{
   pending++;
   try{
     const response=await fetch(source,{signal:AbortSignal.timeout(30000)});
-    if(!response.ok || !response.body)throw Error('WFS');
+    if(!response.ok || !response.body)throw Error('WFS '+response.status);
     const chunks:Uint8Array[]=[];
     let bytes=0;
     for await(const chunk of response.body){
@@ -114,6 +114,16 @@ national.get('/features',async(req,res)=>{
         }
       }
     }
+    if(!page && !start && live==='0'){
+      const group=theme==='historico'?'history':'samples';
+      const file='data/samples/sicar-'+group+'.json.gz';
+      if(existsSync(file)){
+        const sample=JSON.parse(gunzipSync(await readFile(file)).toString())[uf];
+        if(sample?.bbox.join(',')===parsed.data.bbox.join(',')){
+          page={...sample,origin:'Exemplo SICAR sem identificadores'};
+        }
+      }
+    }
     page??=await wfs(parsed.data);
     if(theme==='imoveis'){
       const csv=await openIndex('.car-staging/attributes.sqlite');
@@ -138,6 +148,8 @@ national.get('/features',async(req,res)=>{
       res.status(413).json({error:'Recorte muito grande. Aproxime o mapa.'});return;
     }
     res.json(data);
-  }catch{res.status(503).json({error:'Consulta indisponível. Reduza o recorte ou tente novamente.'})}
+  }catch(err){
+    console.warn('national query',uf,err instanceof Error ? [err.name,err.message.slice(0,60),(err.cause as NodeJS.ErrnoException)?.code] : 'error');
+    res.status(503).json({error:'Consulta indisponível. Reduza o recorte ou tente novamente.'})}
 });
 
