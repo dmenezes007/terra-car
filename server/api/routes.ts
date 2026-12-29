@@ -1,3 +1,4 @@
+import {national} from './national.ts';
 import { carRouter } from './car.ts';
 import crypto from 'node:crypto';
 import { Router } from 'express';
@@ -132,6 +133,7 @@ export function createApiRouter(): Router {
     res.json(entry.value);
   }
 
+  router.use('/national', national);
   router.use('/car', carRouter);
 
   router.get('/health', (_req, res) => {
@@ -266,7 +268,7 @@ export function createApiRouter(): Router {
     sendCached(req, res, 'layers:all', () => {
       const layers = [...territorialRepository.layers];
       if (territorialRepository.importedGeoJsonFeatures.length > 0) {
-        const latestIng = territorialRepository.ingestionHistory.find((i) => i.acceptedCount > 0);
+        const latestIng = territorialRepository.ingestionHistory.find((i) => i.status === 'published');
         const layerClass = latestIng?.classification ?? 'unverified';
         const isPublished = latestIng?.status === 'published';
         layers.push({
@@ -398,6 +400,12 @@ export function createApiRouter(): Router {
       return;
     }
     const artifact = territorialRepository.createExport(parsed.data.query, parsed.data.format);
+    if (req.query.download === '1') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Record-Count', String(artifact.recordCount));
+      res.attachment(artifact.filename).type(artifact.mimeType).send(artifact.content);
+      return;
+    }
     res.status(201).json({
       id: artifact.id,
       filename: artifact.filename,
@@ -448,7 +456,9 @@ export function createApiRouter(): Router {
       return;
     }
 
+    res.setHeader('Cache-Control', 'private, no-store');
     res.status(201).json({
+      preview: territorialRepository.previewBatch(execution.executionId),
       status: execution.status,
       classification: execution.classification,
       executionId: execution.executionId,
@@ -470,7 +480,9 @@ export function createApiRouter(): Router {
     res.json({
       total: territorialRepository.listIngestions().length,
       postgis: getPostGisStatus(),
-      executions: territorialRepository.listIngestions(),
+      executions: territorialRepository.listIngestions().map(record => ({
+        ...record, sourceLabel: 'GeoJSON', reviewedBy: null, reviewNotes: null, validationErrors: [],
+      })),
     });
   });
 
@@ -743,3 +755,4 @@ export function createApiRouter(): Router {
 
   return router;
 }
+

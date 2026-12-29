@@ -261,14 +261,13 @@ export const SalaEvidenciasPage: React.FC = () => {
 
   const triggerProofXlsx = async () => {
     try {
-      const exp = await terraCarApi.createExport('xlsx', {
+      const exp = await terraCarApi.downloadExport('xlsx', {
         dataset: 'municipios_rj',
         operator: 'AND',
         bbox: PROOF_BBOX,
         spatialPredicate: 'intersects',
         columns: ['ibgeCode', 'name', 'mesoregion', 'areaHa', 'harvestedAreaHa2023'],
       });
-      window.location.href = exp.downloadUrl;
       setExportNotice(
         `Planilha OOXML real gerada: ${exp.filename} (${exp.recordCount} registros · ${formatBytes(exp.byteLength)} · ZIP PK\\x03\\x04 com abas Dados e Proveniência).`,
       );

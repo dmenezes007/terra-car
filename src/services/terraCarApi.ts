@@ -67,18 +67,21 @@ export const terraCarApi = {
       body: JSON.stringify(query),
       signal,
     }),
-  createExport: (format: 'csv' | 'json' | 'geojson' | 'xlsx', query: QueryFilterInput) =>
-    fetchApi<{
-      id: string;
-      filename: string;
-      format: string;
-      recordCount: number;
-      byteLength: number;
-      downloadUrl: string;
-    }>('/api/v1/exports', {
-      method: 'POST',
-      body: JSON.stringify({ format, query }),
-    }),
+  downloadExport: async (format: 'csv' | 'json' | 'geojson' | 'xlsx', query: QueryFilterInput) => {
+    const response = await fetch('/api/v1/exports?download=1', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({format, query}),
+    });
+    if (!response.ok) throw new Error('Falha ao gerar a exportação.');
+    const file = await response.blob();
+    const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'terra-car.' + format;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    return {filename, recordCount: Number(response.headers.get('X-Record-Count')), byteLength: file.size};
+  },
   importGeoJson: (geojson: unknown) =>
     fetchApi<{
       status: string;
@@ -89,6 +92,7 @@ export const terraCarApi = {
       acceptedCount: number;
       rejectedCount: number;
       duplicateCount: number;
+      preview: {type: 'FeatureCollection'; features: Array<Record<string, unknown>>};
       piiFieldsBlocked: number;
       strippedAttributesCount: number;
       geodesicAreaTotalHa: number;

@@ -173,3 +173,25 @@ describe('Terra CAR API v1 — Contratos, Segurança e Desempenho', () => {
     expect(spec.openapi).toBe('3.1.0');
   });
 });
+
+it('entrega o XLSX em uma única resposta mesmo entre instâncias isoladas', async () => {
+  const res = await fetch(baseUrl + '/api/v1/exports?download=1', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({format:'xlsx',query:{dataset:'municipios_rj',ibgeCode:'3303906'}}),
+  });
+  expect(res.status).toBe(200);
+  expect(res.headers.get('X-Record-Count')).toBe('1');
+  expect(res.headers.get('Content-Disposition')).toContain('.xlsx');
+  expect(Buffer.from(await res.arrayBuffer()).subarray(0,2).toString()).toBe('PK');
+});
+
+it('cobre 27 UFs e distingue temas ausentes de recortes vazios', async () => {
+  const url=baseUrl+'/api/v1/national';
+  const catalog=await (await fetch(url+'/catalog')).json();
+  expect(new Set(catalog.rows.map((r:{uf:string})=>r.uf)).size).toBe(27);
+  expect(catalog.rows.every((r:{count:number;example:number[]})=>r.count>0&&r.example.length===2)).toBe(true);
+  expect(catalog.themes['reserva-legal']).toBeTruthy();
+  expect((await fetch(url+'/features?uf=DF&bbox=-50,-17,-47,-15')).status).toBe(400);
+  expect((await fetch(url+'/features?uf=ZZ&bbox=-47.9,-16,-47.8,-15.9')).status).toBe(400);
+  expect((await fetch(url+'/features?uf=DF&theme=app&live=1&bbox=-47.9,-16,-47.8,-15.9')).status).toBe(404);
+});

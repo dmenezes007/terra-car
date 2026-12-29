@@ -1,3 +1,4 @@
+import {buildOoxmlXlsx} from '../exports/ooxmlXlsx.ts';
 import {Router, type Request, type Response, type NextFunction} from 'express';
 import {observability} from '../observability/logger.ts';
 import pg from 'pg';
@@ -8,6 +9,7 @@ const theme = z.enum(['imoveis', 'app', 'reserva-legal', 'vegetacao-nativa']);
 const snapshot = z.string().regex(/^[a-z0-9-]{1,64}$/);
 const position = z.tuple([z.number().min(-180).max(180), z.number().min(-85.0511).max(85.0511)]);
 const ring = z.array(position).min(4).max(300).refine((points) => {
+  if (points.length < 4) return false;
   const [x, y] = points[0];
   const end = points[points.length - 1];
   return end[0] === x && end[1] === y;
@@ -17,6 +19,7 @@ const selection = z.object({
   theme,
   area: z.object({type: z.literal('Polygon'), coordinates: z.tuple([ring])}),
   relation: z.enum(['intersects', 'inside']).default('intersects'),
+  format: z.enum(['geojson','xlsx']).default('geojson'),
   clip: z.boolean().default(false),
   after: z.string().regex(/^\d{1,18}$/).default('0'),
 });
@@ -36,7 +39,7 @@ function route(fn: (db: pg.Pool, req: Request, res: Response) => Promise<unknown
         connectionTimeoutMillis: 5000,
         idleTimeoutMillis: 10000,
       });
-      pool.on('error', (error: Error) => observability.log('error', 'car_postgis_connection_error', {message: error.message}));
+      pool.on('error', (error: Error) => observability.log('error', 'car_postgis_connection_error', {name: error.name}));
     }
     try {
       await fn(pool, req, res);
@@ -45,10 +48,23 @@ function route(fn: (db: pg.Pool, req: Request, res: Response) => Promise<unknown
         res.status(400).json({error: {code: 'INVALID_CAR_REQUEST', message: 'Parâmetros geoespaciais inválidos.'}});
         return;
       }
-      next(error);
+      observability.log('error', 'car_query_failed', {route: req.route?.path});
+      res.status(503).json({error: {code: 'CAR_UNAVAILABLE', message: 'Base do CAR temporariamente indisponível.'}});
     }
   };
 }
+
+carRouter.get('/readiness', route(async (db, _req, res) => {
+  const {rows: [state]} = await db.query(`
+    SELECT postgis_lib_version() AS postgis, count(distinct s.id)::int AS snapshots,
+      coalesce(sum(c.feature_count),0)::bigint::text AS features
+    FROM car_snapshot s JOIN car_coverage c ON c.snapshot=s.id
+    WHERE s.published_at IS NOT NULL AND c.feature_count>0
+      AND EXISTS (SELECT 1 FROM car_feature f WHERE f.snapshot=c.snapshot AND f.theme=c.theme AND f.uf=c.uf)
+  `);
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(state.snapshots > 0 ? 200 : 503).json({...state, ready: state.snapshots > 0});
+}));
 
 carRouter.get('/catalog', route(async (db, _req, res) => {
   const {rows} = await db.query(`
@@ -137,6 +153,8 @@ carRouter.post(['/query', '/export'], route(async (db, req, res) => {
   const geometry = JSON.stringify(input.area);
   const {rows: [shape]} = await db.query(
     `SELECT ST_IsValid(g) AND ST_Area(g)>0 AS valid,
+      (SELECT reference_date::text FROM car_snapshot WHERE id=$2) AS date,
+      (SELECT source_url FROM car_coverage WHERE snapshot=$2 AND theme=$3 ORDER BY uf LIMIT 1) AS source,
       EXISTS (SELECT 1 FROM car_coverage c JOIN car_snapshot s ON c.snapshot=s.id
         WHERE c.snapshot=$2 AND c.theme=$3 AND s.published_at IS NOT NULL) AS available
       FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1),4326) AS g) a`,
@@ -152,7 +170,7 @@ carRouter.post(['/query', '/export'], route(async (db, req, res) => {
   const {rows} = await db.query(`
     WITH area AS (SELECT ${area} AS geom)
     SELECT f.id::text, f.public_id AS "publicId", f.uf, f.municipality, f.status
-      ${exporting ? `, ST_AsGeoJSON(${geom})::json AS geometry` : ''}
+      ${exporting && input.format === 'geojson' ? `, ST_AsGeoJSON(${geom})::json AS geometry` : ''}
     FROM car_feature f CROSS JOIN area a
     WHERE f.snapshot=$1 AND f.theme=$2 AND f.id>$4 AND ${predicate}
     ORDER BY f.id LIMIT $5
@@ -160,6 +178,23 @@ carRouter.post(['/query', '/export'], route(async (db, req, res) => {
 
   if (exporting) {
     if (rows.length > limit) return res.status(422).json({error: {message: 'A exportação excede 5.000 registros. Reduza a área para exportar a seleção completa.'}});
+    if (input.format === 'xlsx') {
+      const file = buildOoxmlXlsx({
+        dataset: input.theme, columns: ['id','publicId','uf','municipality','status'],
+        rows, totalMatching: rows.length, spatialPredicate: input.relation,
+        provenance: {
+          institution: 'SICAR', dataset: input.theme, version: input.snapshot,
+          referenceDate: shape.date, retrievedAt: new Date().toISOString(),
+          license: 'Consultar a fonte de cada UF no catálogo', classification: 'official',
+          methodology: 'Seleção espacial PostGIS em EPSG:4326',
+          transformations: ['Projeção tabular sem geometrias'],
+          limitations: ['Cadastros declaratórios. A origem indicada corresponde à primeira UF do tema.'],
+          officialUrl: shape.source,
+        },
+      });
+      if (file.length > 4_000_000) return res.status(422).json({error: {message: 'Reduza a seleção para até 4 MB.'}});
+      return res.attachment(`terra-car-${input.theme}-${input.snapshot}.xlsx`).send(file);
+    }
     const body = JSON.stringify({type:'FeatureCollection', features:rows.map(({geometry: g, ...properties}) => ({
       type:'Feature', id:properties.id, geometry:g, properties,
     }))});

@@ -11,3 +11,7 @@ coverage/
 public/assets/aistudio/
 .car-staging/
 bun.lock
+data/national/*.pending
+data/national/*.tmp
+
+geosservicos/

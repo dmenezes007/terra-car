@@ -1041,7 +1041,7 @@ class TerritorialRepository {
 
       sanitized.push({
         type: 'Feature',
-        id: feat.id ?? `${executionId}-${sanitized.length + 1}`,
+        id: `${executionId}-${sanitized.length + 1}`,
         properties: cleanProps,
         geometry: feat.geometry,
       });
@@ -1070,8 +1070,7 @@ class TerritorialRepository {
 
     if (sanitized.length > 0) {
       this.quarantinedBatches.set(executionId, sanitized);
-      this.importedGeoJsonFeatures.length = 0;
-      this.importedGeoJsonFeatures.push(...sanitized);
+
     }
 
     this.ingestionHistory.unshift(record);
@@ -1081,6 +1080,10 @@ class TerritorialRepository {
     }
 
     return record;
+  }
+
+  public previewBatch(id: string): GeoJsonFeatureCollection {
+    return {type: 'FeatureCollection', features: this.quarantinedBatches.get(id) ?? []};
   }
 
   public listIngestions(): IngestionExecutionRecord[] {

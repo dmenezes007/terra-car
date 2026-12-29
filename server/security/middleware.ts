@@ -42,8 +42,8 @@ export function securityHeaders(_req: Request, res: Response, next: NextFunction
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
-      "img-src 'self' data: blob: https://tiles.openfreemap.org",
-      "connect-src 'self' ws: wss: data: blob: https://servicodados.ibge.gov.br https://tiles.openfreemap.org https://fonts.googleapis.com https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https://tiles.openfreemap.org https://terrabrasilis.dpi.inpe.br",
+      "connect-src 'self' ws: wss: data: blob: https://servicodados.ibge.gov.br https://tiles.openfreemap.org https://terrabrasilis.dpi.inpe.br https://fonts.googleapis.com https://fonts.gstatic.com",
       "worker-src 'self' blob:",
     ].join('; '),
   );
@@ -56,7 +56,7 @@ export function restrictiveCors(req: Request, res: Response, next: NextFunction)
   if (origin) {
     try {
       const originHost = new URL(origin).host;
-      if (originHost === host || originHost.startsWith('localhost:') || originHost.endsWith('.run.app')) {
+      if (originHost === host || origin === process.env.APP_URL) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -82,11 +82,19 @@ const rateBuckets = new Map<string, RateBucket>();
 
 export function createRateLimiter(maxPerMinute: number) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    const key = (req.ip || req.socket.remoteAddress || 'unknown') + ':' + req.path.split('/').slice(0, 4).join('/');
+    const key = (req.ip || req.socket.remoteAddress || 'unknown') + ':' + (req.path.startsWith('/car/tiles/') ? 'tiles' : req.path.split('/')[1]?.slice(0, 32));
     const now = Date.now();
     const bucket = rateBuckets.get(key);
 
     if (!bucket || now > bucket.resetAt) {
+      if (rateBuckets.size >= 10000) {
+        for (const [id, entry] of rateBuckets) if (entry.resetAt <= now) rateBuckets.delete(id);
+        if (rateBuckets.size >= 10000) {
+          res.setHeader('Retry-After', '60');
+          res.status(429).json({code: 'RATE_LIMIT_EXCEEDED'});
+          return;
+        }
+      }
       rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
       res.setHeader('X-RateLimit-Limit', String(maxPerMinute));
       res.setHeader('X-RateLimit-Remaining', String(maxPerMinute - 1));
@@ -99,6 +107,7 @@ export function createRateLimiter(maxPerMinute: number) {
     res.setHeader('X-RateLimit-Remaining', String(Math.max(0, maxPerMinute - bucket.count)));
 
     if (bucket.count > maxPerMinute) {
+      res.setHeader('Retry-After', String(Math.ceil((bucket.resetAt - now) / 1000)));
       res.status(429).json({
         error: 'Limite de requisições excedido',
         code: 'RATE_LIMIT_EXCEEDED',

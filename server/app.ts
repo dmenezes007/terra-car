@@ -6,7 +6,7 @@ import { restrictiveCors, securityHeaders } from './security/middleware.ts';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', process.env.VERCEL || process.env.TRUST_PROXY === '1' ? 1 : false);
 
   app.use(compression());
   app.use(securityHeaders);

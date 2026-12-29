@@ -190,8 +190,7 @@ export const ConsultaPage: React.FC = () => {
 
   const handleExport = async (format: 'csv' | 'json' | 'geojson' | 'xlsx') => {
     try {
-      const exp = await terraCarApi.createExport(format, buildPayload(1));
-      window.location.href = exp.downloadUrl;
+      const exp = await terraCarApi.downloadExport(format, buildPayload(1));
       setNotice(
         `Exportação ${format.toUpperCase()} gerada (${exp.recordCount} registros · ${(exp.byteLength / 1024).toFixed(1)} KB).`,
       );
@@ -244,6 +243,7 @@ export const ConsultaPage: React.FC = () => {
             Módulo 04 · Acesso Granular, Projeção de Colunas e Exportação Seletiva
           </div>
           <h1 className="headline-chapter text-[#142D28] mt-1">Consulta Granular</h1>
+          <a href="/atlas#car" className="underline">Consultar imóveis do SICAR no Atlas e exportar GeoJSON ou Excel</a>
           <p className="mt-1.5 text-sm text-[#434E46] max-w-2xl">
             Combine filtros estruturados com operadores AND/OR, selecione apenas os atributos desejados e acompanhe a redução real de volume transferido.
           </p>

@@ -47,3 +47,20 @@ it('impede a entrega de tiles de edições não publicadas', async () => {
   expect(res.status).toBe(404);
   expect(query).toHaveBeenCalledTimes(1);
 });
+
+it('retorna 503 sem edições publicadas, mesmo com conexão configurada', async () => {
+  vi.spyOn(pg.Pool.prototype, 'query').mockImplementation(async () => ({rows:[{snapshots:0, features:'0'}]}));
+  const res = await fetch(root + '/readiness');
+  expect(res.status).toBe(503);
+  expect((await res.json()).ready).toBe(false);
+});
+
+it('rejeita um anel vazio antes de chamar o banco', async () => {
+  const query = vi.spyOn(pg.Pool.prototype, 'query');
+  const res = await fetch(root + '/query', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({snapshot:'teste',theme:'imoveis',area:{type:'Polygon',coordinates:[[]]}}),
+  });
+  expect(res.status).toBe(400);
+  expect(query).not.toHaveBeenCalled();
+});

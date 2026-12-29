@@ -232,7 +232,8 @@ describe('Terra CAR — Geodesic, Spatial Semantics, Exports & Quarantine', () =
     expect(quarantined.strippedAttributesCount).toBe(1);
     expect(quarantined.geodesicAreaTotalHa).toBeGreaterThan(100);
 
-    const layer = territorialRepository.getGeoJsonByLayer('imported_user_geojson');
+    expect(territorialRepository.getGeoJsonByLayer('imported_user_geojson')?.features).toEqual([]);
+    const layer = territorialRepository.previewBatch(quarantined.executionId);
     expect(layer).not.toBeNull();
     const props = (layer?.features[0]?.properties ?? {}) as Record<string, unknown>;
     expect(props.classification).toBe('unverified');

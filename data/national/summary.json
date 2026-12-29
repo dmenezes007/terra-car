@@ -1,0 +1,506 @@
+[
+  {
+    "uf": "AC",
+    "kind": "APP",
+    "records": 81781,
+    "properties": 15782,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AC",
+    "kind": "AREA_CONSOLIDADA",
+    "records": 51343,
+    "properties": 51179,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AC",
+    "kind": "AREA_IMOVEL",
+    "records": 57705,
+    "properties": 57705,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AC",
+    "kind": "AREA_POUSIO",
+    "records": 676,
+    "properties": 676,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AC",
+    "kind": "HIDROGRAFIA",
+    "records": 22697,
+    "properties": 15234,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AC",
+    "kind": "RESERVA_LEGAL",
+    "records": 33028,
+    "properties": 32845,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AC",
+    "kind": "SERVIDAO_ADMINISTRATIVA",
+    "records": 4420,
+    "properties": 2191,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AC",
+    "kind": "USO_RESTRITO",
+    "records": 39,
+    "properties": 39,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AC",
+    "kind": "VEGETACAO_NATIVA",
+    "records": 39282,
+    "properties": 39171,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AM",
+    "kind": "APP",
+    "records": 272030,
+    "properties": 46698,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AM",
+    "kind": "AREA_CONSOLIDADA",
+    "records": 77336,
+    "properties": 73851,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AM",
+    "kind": "AREA_IMOVEL",
+    "records": 95584,
+    "properties": 95584,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AM",
+    "kind": "AREA_POUSIO",
+    "records": 4875,
+    "properties": 4850,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AM",
+    "kind": "HIDROGRAFIA",
+    "records": 65884,
+    "properties": 47317,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AM",
+    "kind": "RESERVA_LEGAL",
+    "records": 77911,
+    "properties": 74437,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AM",
+    "kind": "SERVIDAO_ADMINISTRATIVA",
+    "records": 13821,
+    "properties": 6816,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AM",
+    "kind": "USO_RESTRITO",
+    "records": 695,
+    "properties": 694,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AM",
+    "kind": "VEGETACAO_NATIVA",
+    "records": 75440,
+    "properties": 69684,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AP",
+    "kind": "APP",
+    "records": 57831,
+    "properties": 9887,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AP",
+    "kind": "AREA_CONSOLIDADA",
+    "records": 12829,
+    "properties": 12829,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AP",
+    "kind": "AREA_IMOVEL",
+    "records": 16919,
+    "properties": 16919,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AP",
+    "kind": "AREA_POUSIO",
+    "records": 642,
+    "properties": 642,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AP",
+    "kind": "HIDROGRAFIA",
+    "records": 10634,
+    "properties": 9462,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AP",
+    "kind": "RESERVA_LEGAL",
+    "records": 15658,
+    "properties": 15641,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AP",
+    "kind": "SERVIDAO_ADMINISTRATIVA",
+    "records": 1834,
+    "properties": 898,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AP",
+    "kind": "USO_RESTRITO",
+    "records": 111,
+    "properties": 111,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "AP",
+    "kind": "VEGETACAO_NATIVA",
+    "records": 10643,
+    "properties": 10643,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "PA",
+    "kind": "APP",
+    "records": 1065957,
+    "properties": 122686,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "PA",
+    "kind": "AREA_CONSOLIDADA",
+    "records": 381538,
+    "properties": 310546,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "PA",
+    "kind": "AREA_IMOVEL",
+    "records": 346704,
+    "properties": 346703,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "PA",
+    "kind": "AREA_POUSIO",
+    "records": 5552,
+    "properties": 4180,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "PA",
+    "kind": "HIDROGRAFIA",
+    "records": 140402,
+    "properties": 120628,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "PA",
+    "kind": "RESERVA_LEGAL",
+    "records": 319172,
+    "properties": 236957,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "PA",
+    "kind": "SERVIDAO_ADMINISTRATIVA",
+    "records": 60773,
+    "properties": 30093,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "PA",
+    "kind": "USO_RESTRITO",
+    "records": 661,
+    "properties": 660,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "PA",
+    "kind": "VEGETACAO_NATIVA",
+    "records": 297254,
+    "properties": 194435,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RO",
+    "kind": "APP",
+    "records": 642176,
+    "properties": 112198,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RO",
+    "kind": "AREA_CONSOLIDADA",
+    "records": 187469,
+    "properties": 176090,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RO",
+    "kind": "AREA_IMOVEL",
+    "records": 188949,
+    "properties": 188949,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RO",
+    "kind": "AREA_POUSIO",
+    "records": 2505,
+    "properties": 1798,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RO",
+    "kind": "HIDROGRAFIA",
+    "records": 130962,
+    "properties": 111570,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RO",
+    "kind": "RESERVA_LEGAL",
+    "records": 105825,
+    "properties": 84118,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RO",
+    "kind": "SERVIDAO_ADMINISTRATIVA",
+    "records": 25196,
+    "properties": 12117,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RO",
+    "kind": "USO_RESTRITO",
+    "records": 195,
+    "properties": 194,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RO",
+    "kind": "VEGETACAO_NATIVA",
+    "records": 139083,
+    "properties": 111029,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RR",
+    "kind": "APP",
+    "records": 49088,
+    "properties": 12356,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RR",
+    "kind": "AREA_CONSOLIDADA",
+    "records": 22823,
+    "properties": 22823,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RR",
+    "kind": "AREA_IMOVEL",
+    "records": 27172,
+    "properties": 27172,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RR",
+    "kind": "AREA_POUSIO",
+    "records": 302,
+    "properties": 302,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RR",
+    "kind": "HIDROGRAFIA",
+    "records": 15185,
+    "properties": 12428,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RR",
+    "kind": "RESERVA_LEGAL",
+    "records": 24545,
+    "properties": 24514,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RR",
+    "kind": "SERVIDAO_ADMINISTRATIVA",
+    "records": 7553,
+    "properties": 3766,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RR",
+    "kind": "USO_RESTRITO",
+    "records": 215,
+    "properties": 215,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "RR",
+    "kind": "VEGETACAO_NATIVA",
+    "records": 23320,
+    "properties": 23320,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "TO",
+    "kind": "APP",
+    "records": 152407,
+    "properties": 72687,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "TO",
+    "kind": "AREA_CONSOLIDADA",
+    "records": 83435,
+    "properties": 83435,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "TO",
+    "kind": "AREA_IMOVEL",
+    "records": 103520,
+    "properties": 103520,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "TO",
+    "kind": "AREA_POUSIO",
+    "records": 2495,
+    "properties": 2495,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "TO",
+    "kind": "HIDROGRAFIA",
+    "records": 89445,
+    "properties": 72587,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "TO",
+    "kind": "RESERVA_LEGAL",
+    "records": 71381,
+    "properties": 70514,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "TO",
+    "kind": "SERVIDAO_ADMINISTRATIVA",
+    "records": 17038,
+    "properties": 8019,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "TO",
+    "kind": "USO_RESTRITO",
+    "records": 507,
+    "properties": 504,
+    "invalid": 0,
+    "unmatched": 0
+  },
+  {
+    "uf": "TO",
+    "kind": "VEGETACAO_NATIVA",
+    "records": 78352,
+    "properties": 78352,
+    "invalid": 0,
+    "unmatched": 0
+  }
+]

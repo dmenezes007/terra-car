@@ -91,7 +91,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, cinematicMode = fa
           {/* Zone 1: Single-line Wordmark */}
           <Link
             to="/"
-            aria-label="Terra CAR — Página inicial"
+            title="Página inicial"
             className="whitespace-nowrap shrink-0 focus-visible:outline-offset-4"
           >
             <TerraCarWordmark variant={cinematicMode ? 'light' : 'dark'} />

@@ -31,7 +31,11 @@ async function request(path: string, init?: RequestInit) {
 export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeasurement: () => void}) {
   const catalog = useQuery({
     queryKey: ['national-car'],
-    queryFn: async () => (await request('/catalog')).json() as Promise<{snapshots: Snapshot[]}>,
+    queryFn: async () => {
+      const status=await fetch('/api/v1/national/catalog');
+      if(status.ok && !(await status.json()).postgisConfigured)return {snapshots: [] as Snapshot[]};
+      return (await request('/catalog')).json() as Promise<{snapshots: Snapshot[]}>;
+    },
     retry: false,
   });
   const [version, setVersion] = useState('');
@@ -189,7 +193,7 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
     return () => { map.off('style.load', update); };
   }, [map, points]);
 
-  async function run(exporting: boolean, after?: string) {
+  async function run(exporting: boolean, after?: string, format = 'geojson') {
     if (!current || points.length < 3 || busy) return;
     setBusy(true);
     setMessage('');
@@ -197,7 +201,7 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
     try {
       const response = await request(exporting ? '/export' : '/query', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({snapshot: current.id, theme: target, relation, clip, after,
+        body: JSON.stringify({snapshot: current.id, theme: target, relation, clip, after, format,
           area: {type: 'Polygon', coordinates: [[...points, points[0]]]},
         }),
       });
@@ -205,7 +209,7 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
         const url = URL.createObjectURL(await response.blob());
         const download = document.createElement('a');
         download.href = url;
-        download.download = 'terra-car-' + target + '-' + current.id + '.geojson';
+        download.download = 'terra-car-' + target + '-' + current.id + '.' + format;
         download.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       } else {
@@ -218,13 +222,13 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
     }
   }
 
-  const ready = Boolean(map && current && available.includes(target) && points.length >= 3 && !drawing && !busy);
+  const ready = Boolean(current && available.includes(target) && points.length >= 3 && !drawing && !busy);
   return (
-    <section className="space-y-2 border-b border-stone-300 pb-3 text-xs" aria-label="Cadastro Ambiental Rural">
-      <h2 className="font-bold">Cadastro Ambiental Rural</h2>
+    <section id="car" className="scroll-mt-20 space-y-2 border-b border-stone-300 pb-3 text-xs" aria-label="Cadastro Ambiental Rural">
+      <h2 className="font-bold">Edições PostGIS</h2>
       {catalog.isPending && <p role="status">Consultando cobertura oficial…</p>}
       {catalog.error && <p role="status">{catalog.error.message}</p>}
-      {catalog.data && !current && <p role="status">Nenhuma edição oficial foi publicada nesta instância.</p>}
+      {catalog.data && !current && <p role="status">Sem edição PostGIS nesta instância. Use o painel CAR nacional para consultar os dados locais e o SICAR.</p>}
       {current && (
         <>
           <label className="block">Edição dos dados
@@ -244,6 +248,10 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
               </label>
             ))}
           </fieldset>
+          {current.coverage.filter(c => c.theme === target && c.bounds).map(c =>
+            <button key={c.uf} className={button} disabled={!map} onClick={() => {
+              if (c.bounds) map?.fitBounds(c.bounds, {padding: 24, duration: 0});
+            }}>Ver {c.uf} · {c.count.toLocaleString('pt-BR')} registros</button>)}
           <details>
             <summary>Cobertura e fontes</summary>
             <ul className="max-h-36 overflow-auto">
@@ -271,6 +279,24 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
             <button className={button} disabled={!drawing || !points.length} onClick={() => setPoints((previous) => previous.slice(0, -1))}>Desfazer vértice</button>
             <button className={button} disabled={!points.length || busy} onClick={() => {setPoints([]); setResult(null); setDrawing(false);}}>Limpar</button>
           </div>
+          <details>
+            <summary>Selecionar por coordenadas sem desenhar</summary>
+            <form onSubmit={e => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              const [w,s,east,n] = ['Oeste','Sul','Leste','Norte'].map(k => Number(data.get(k)));
+              if (!(w < east && s < n)) {setMessage('Confira a ordem dos limites.'); return;}
+              stopMeasurement(); setDrawing(false); setResult(null); setMessage('');
+              setPoints([[w,s],[east,s],[east,n],[w,n]]);
+              map?.fitBounds([w,s,east,n], {padding: 20, duration: 0});
+            }}>
+              <p>Graus decimais em WGS 84</p>
+              {['Oeste','Sul','Leste','Norte'].map((k,i) => <label key={k} className="block">{k}
+                <input type="number" className={select} name={k} step="any" required min={i%2 ? -85 : -180} max={i%2 ? 85 : 180} />
+              </label>)}
+              <button className={button} disabled={busy}>Aplicar limites</button>
+            </form>
+          </details>
           {drawing && <p role="status">Clique no mapa para adicionar vértices. {points.length} de até 299.</p>}
           <label className="block">Relação espacial
             <select className={select} disabled={busy} value={relation} onChange={(e) => {setRelation(e.target.value); setResult(null);}}>
@@ -281,13 +307,14 @@ export function CarAtlasPanel({map, stopMeasurement}: {map: Map | null; stopMeas
           <div className="flex flex-wrap gap-1">
             <button className={button} disabled={!ready} onClick={() => void run(false)}>Consultar seleção</button>
             <button className={button} disabled={!ready} onClick={() => void run(true)}>Exportar GeoJSON</button>
+            <button className={button} disabled={!ready} onClick={() => void run(true, undefined, 'xlsx')}>Exportar XLSX</button>
           </div>
           {busy && <p role="status">Processando seleção…</p>}
           {message && <p role="alert">{message}</p>}
           {result && (
             <div>
               <p>{result.items.length ? 'Registros nesta página: ' + result.items.length : 'Nenhum registro na área selecionada.'}</p>
-              <ul className="max-h-32 overflow-auto">{result.items.map((item) => <li key={item.id}>{item.uf} · {item.municipality ?? 'Município indisponível'} · {item.publicId ?? item.id}</li>)}</ul>
+              <ul tabIndex={0} aria-label="Imóveis selecionados" className="max-h-32 overflow-auto">{result.items.map((item) => <li key={item.id}>{item.uf} · {item.municipality ?? 'Município indisponível'} · {item.publicId ?? item.id}</li>)}</ul>
               {result.next && <button className={button} disabled={!ready} onClick={() => void run(false, result.next ?? undefined)}>Próxima página</button>}
             </div>
           )}

@@ -4,6 +4,10 @@
 
 ---
 
+[Homologação da V3 com SICAR, Neon e Vercel](docs/HOMOLOGACAO_V3.md)
+
+[Atlas nacional, arquivos do SICAR e execução local](docs/CAR_NACIONAL.md)
+
 ## 1. Visão Geral
 
 O **Terra CAR** responde diretamente à pergunta central do **Desafio 3 do InovaCAR**:

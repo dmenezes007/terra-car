@@ -61,6 +61,6 @@ Rotas sob `/api/v1/car`:
 | GET `/compare?theme=imoveis&uf=RJ&otherUf=SP` | Contagens por UF e edição |
 | GET `/tiles/{snapshot}/{layer}/{z}/{x}/{y}.mvt` | Tiles do tema ou da camada `densidade` |
 | POST `/query` | Página de registros selecionados e cursor |
-| POST `/export` | Seleção completa em GeoJSON dentro do limite síncrono |
+| POST `/export` | Seleção completa em GeoJSON ou XLSX dentro do limite síncrono |
 
-Passe `snapshot`, `theme` e `area` (GeoJSON Polygon com um anel externo) nas operações POST. `relation` aceita `intersects` ou `inside`. `clip` controla o recorte na exportação. `after` aceita o cursor anterior na consulta.
+Na exportação, envie `format` com `geojson` (padrão) ou `xlsx`. Passe `snapshot`, `theme` e `area` (GeoJSON Polygon com um anel externo) nas operações POST. `relation` aceita `intersects` ou `inside`. `clip` controla o recorte na exportação. `after` aceita o cursor anterior na consulta.

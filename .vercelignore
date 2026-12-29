@@ -1,0 +1,14 @@
+.car-staging/
+.aistudio/
+public/assets/aistudio/
+.env*
+bun.lock
+coverage/
+test-results/
+playwright-report/
+data/official/
+node_modules/
+dist/
+.git/
+
+geosservicos/

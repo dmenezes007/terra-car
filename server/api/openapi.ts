@@ -9,12 +9,14 @@ const carSelectionBody = {
       theme: {type: 'string', enum: carThemes},
       area: {type: 'object', description: 'GeoJSON Polygon com um anel fechado e até 300 posições em EPSG:4326'},
       relation: {type: 'string', enum: ['intersects', 'inside'], default: 'intersects'},
+      format: {type: 'string', enum: ['geojson','xlsx'], default: 'geojson'},
       clip: {type: 'boolean', default: false},
       after: {type: 'string', description: 'Cursor retornado pela página anterior'},
     },
   }}},
 };
-
+
+
 export const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
@@ -35,6 +37,11 @@ export const OPENAPI_SPEC = {
     },
   ],
   paths: {
+    '/national/catalog': {get: {summary: 'Contagens estaduais SICAR e coberturas locais',responses:{'200':{description:'Inventário nacional'}}}},
+    '/national/features': {get: {summary: 'Página de até 100 feições por retângulo em EPSG:4326',
+      parameters: ['uf','bbox','theme','start','live'].map(name=>({name,in:'query',required:['uf','bbox'].includes(name),schema:{type:'string'}})),
+      responses:{'200':{description:'GeoJSON com origem e paginação'},'400':{description:'Recorte inválido'},'404':{description:'Tema ausente'},'413':{description:'Reduza o recorte'},'503':{description:'Fonte indisponível'}}}},
+    '/car/readiness': {get: {summary: 'PostGIS e cobertura publicada', responses: {'200': {description: 'Pronto'}, '503': {description: 'Sem dados ou banco indisponivel'}}}},
     '/car/catalog': {get: {summary: 'Edições oficiais e cobertura do CAR por UF e tema', responses: {'200': {description: 'Catálogo de edições'}, '503': {description: 'Base do CAR indisponível'}}}},
     '/car/compare': {get: {
       summary: 'Contagens de feições declaradas por UF e edição',
@@ -55,7 +62,7 @@ export const OPENAPI_SPEC = {
       responses: {'200': {description: 'Tile binário MVT'}, '204': {description: 'Tema indisponível neste zoom'}},
     }},
     '/car/query': {post: {summary: 'Consulta espacial paginada do CAR', requestBody: carSelectionBody, responses: {'200': {description: 'Página de registros e cursor'}, '422': {description: 'Geometria inválida'}}}},
-    '/car/export': {post: {summary: 'Exportação GeoJSON da seleção espacial do CAR', requestBody: carSelectionBody, responses: {'200': {description: 'Feições da seleção em GeoJSON'}, '422': {description: 'Geometria inválida ou seleção acima do limite síncrono'}}}},
+    '/car/export': {post: {summary: 'Exportação GeoJSON ou XLSX da seleção espacial do CAR', requestBody: carSelectionBody, responses: {'200': {description: 'Feições da seleção em GeoJSON'}, '422': {description: 'Geometria inválida ou seleção acima do limite síncrono'}}}},
 
     '/health': { get: { summary: 'Verificação de saúde do servidor', responses: { '200': { description: 'Servidor ativo' } } } },
     '/readiness': { get: { summary: 'Verificação de prontidão dos conjuntos de dados locais', responses: { '200': { description: 'Pronto' } } } },
@@ -91,7 +98,8 @@ export const OPENAPI_SPEC = {
     '/exports': {
       post: {
         summary: 'Geração de exportação seletiva (CSV UTF-8 BOM, JSON, GeoJSON ou OOXML .xlsx binário real com aba de Proveniência) com expiração de 15 minutos',
-        responses: { '201': { description: 'Exportação pronta para download' }, '400': { description: 'Solicitação inválida' } },
+        parameters: [{name: 'download', in: 'query', schema: {type:'string', enum:['1']}, description: 'Entrega o arquivo na mesma resposta'}],
+        responses: { '200': {description:'Arquivo solicitado'}, '201': { description: 'Exportação pronta para download' }, '400': { description: 'Solicitação inválida' } },
       },
     },
     '/exports/{id}': { get: { summary: 'Download binário/textual do arquivo exportado', responses: { '200': { description: 'Arquivo gerado' }, '404': { description: 'Expirado ou inexistente' } } } },

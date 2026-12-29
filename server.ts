@@ -99,8 +99,9 @@ export class ErrorOverlay extends HTMLElement {}
     });
   });
 
-  httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`[Terra CAR] Servidor ativo em http://0.0.0.0:${port} (modo=${isProd ? 'production' : 'development'})`);
+  const host = process.env.TERRACAR_HOST || '0.0.0.0';
+  httpServer.listen(port, host, () => {
+    console.log(`[Terra CAR] Servidor ativo em http://${host}:${port} (modo=${isProd ? 'production' : 'development'})`);
   });
 }
 

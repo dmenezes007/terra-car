@@ -1,0 +1,438 @@
+{
+  "date": "2026-12-29T14:02:21.246Z",
+  "source": "https://geoserver.car.gov.br/geoserver/sicar/wfs",
+  "rows": [
+    {
+      "uf": "AC",
+      "name": "Acre",
+      "region": "Norte",
+      "bounds": [
+        -73.9833,
+        -11.1456,
+        -66.6269,
+        -7.1118
+      ],
+      "count": 63382,
+      "example": [
+        -70.5618,
+        -9.0535
+      ]
+    },
+    {
+      "uf": "AL",
+      "name": "Alagoas",
+      "region": "Nordeste",
+      "bounds": [
+        -38.2376,
+        -10.4969,
+        -35.1527,
+        -8.8211
+      ],
+      "count": 144121,
+      "example": [
+        -37.2934,
+        -9.5757
+      ]
+    },
+    {
+      "uf": "AP",
+      "name": "Amapá",
+      "region": "Norte",
+      "bounds": [
+        -54.8723,
+        -1.215,
+        -49.8817,
+        4.5088
+      ],
+      "count": 17859,
+      "example": [
+        -52.0009,
+        0.9252
+      ]
+    },
+    {
+      "uf": "AM",
+      "name": "Amazonas",
+      "region": "Norte",
+      "bounds": [
+        -73.8016,
+        -9.818,
+        -56.0987,
+        2.244
+      ],
+      "count": 99192,
+      "example": [
+        -60.4506,
+        -3.8567
+      ]
+    },
+    {
+      "uf": "BA",
+      "name": "Bahia",
+      "region": "Nordeste",
+      "bounds": [
+        -46.5599,
+        -18.3372,
+        -37.3411,
+        -8.5475
+      ],
+      "count": 1344440,
+      "example": [
+        -41.1542,
+        -15.4834
+      ]
+    },
+    {
+      "uf": "CE",
+      "name": "Ceará",
+      "region": "Nordeste",
+      "bounds": [
+        -41.4144,
+        -7.8576,
+        -37.2527,
+        -2.8034
+      ],
+      "count": 411283,
+      "example": [
+        -39.0856,
+        -7.3663
+      ]
+    },
+    {
+      "uf": "DF",
+      "name": "Distrito Federal",
+      "region": "Centro-Oeste",
+      "bounds": [
+        -48.2818,
+        -16.05,
+        -47.3085,
+        -15.5019
+      ],
+      "count": 21061,
+      "example": [
+        -47.788,
+        -15.8407
+      ]
+    },
+    {
+      "uf": "ES",
+      "name": "Espírito Santo",
+      "region": "Sudeste",
+      "bounds": [
+        -41.8747,
+        -21.3011,
+        -39.6678,
+        -17.8919
+      ],
+      "count": 131494,
+      "example": [
+        -41.6443,
+        -21.1339
+      ]
+    },
+    {
+      "uf": "GO",
+      "name": "Goiás",
+      "region": "Centro-Oeste",
+      "bounds": [
+        -53.242,
+        -19.4733,
+        -45.9072,
+        -12.3954
+      ],
+      "count": 246465,
+      "example": [
+        -50.3792,
+        -16.5837
+      ]
+    },
+    {
+      "uf": "MA",
+      "name": "Maranhão",
+      "region": "Nordeste",
+      "bounds": [
+        -48.7552,
+        -10.2585,
+        -41.7967,
+        -1.0528
+      ],
+      "count": 421209,
+      "example": [
+        -45.738,
+        -2.7281
+      ]
+    },
+    {
+      "uf": "MT",
+      "name": "Mato Grosso",
+      "region": "Centro-Oeste",
+      "bounds": [
+        -61.6283,
+        -18.0404,
+        -50.2248,
+        -7.3561
+      ],
+      "count": 222995,
+      "example": [
+        -55.7682,
+        -11.5868
+      ]
+    },
+    {
+      "uf": "MS",
+      "name": "Mato Grosso do Sul",
+      "region": "Centro-Oeste",
+      "bounds": [
+        -58.1686,
+        -24.0682,
+        -50.9306,
+        -17.1714
+      ],
+      "count": 90884,
+      "example": [
+        -54.9024,
+        -22.0054
+      ]
+    },
+    {
+      "uf": "MG",
+      "name": "Minas Gerais",
+      "region": "Sudeste",
+      "bounds": [
+        -51.0382,
+        -22.9052,
+        -39.8568,
+        -14.2532
+      ],
+      "count": 1188111,
+      "example": [
+        -47.4636,
+        -18.2941
+      ]
+    },
+    {
+      "uf": "PA",
+      "name": "Pará",
+      "region": "Norte",
+      "bounds": [
+        -58.8955,
+        -9.8412,
+        -46.0634,
+        2.5837
+      ],
+      "count": 395371,
+      "example": [
+        -54.6019,
+        -3.2935
+      ]
+    },
+    {
+      "uf": "PB",
+      "name": "Paraíba",
+      "region": "Nordeste",
+      "bounds": [
+        -38.7652,
+        -8.2992,
+        -34.8027,
+        -6.0285
+      ],
+      "count": 221859,
+      "example": [
+        -35.5724,
+        -6.9329
+      ]
+    },
+    {
+      "uf": "PR",
+      "name": "Paraná",
+      "region": "Sul",
+      "bounds": [
+        -54.6191,
+        -26.7171,
+        -48.0961,
+        -22.5269
+      ],
+      "count": 560530,
+      "example": [
+        -51.1139,
+        -23.3013
+      ]
+    },
+    {
+      "uf": "PE",
+      "name": "Pernambuco",
+      "region": "Nordeste",
+      "bounds": [
+        -41.3583,
+        -9.4829,
+        -34.828,
+        -7.2742
+      ],
+      "count": 437006,
+      "example": [
+        -38.1931,
+        -7.8336
+      ]
+    },
+    {
+      "uf": "PI",
+      "name": "Piauí",
+      "region": "Nordeste",
+      "bounds": [
+        -46.0124,
+        -10.919,
+        -40.3705,
+        -2.7573
+      ],
+      "count": 338847,
+      "example": [
+        -40.9712,
+        -7.3827
+      ]
+    },
+    {
+      "uf": "RJ",
+      "name": "Rio de Janeiro",
+      "region": "Sudeste",
+      "bounds": [
+        -44.8826,
+        -23.3676,
+        -40.961,
+        -20.7659
+      ],
+      "count": 69699,
+      "example": [
+        -41.07,
+        -22.0261
+      ]
+    },
+    {
+      "uf": "RN",
+      "name": "Rio Grande do Norte",
+      "region": "Nordeste",
+      "bounds": [
+        -38.5704,
+        -6.9282,
+        -34.9685,
+        -4.8314
+      ],
+      "count": 119370,
+      "example": [
+        -36.9559,
+        -5.0793
+      ]
+    },
+    {
+      "uf": "RS",
+      "name": "Rio Grande do Sul",
+      "region": "Sul",
+      "bounds": [
+        -57.5941,
+        -33.7439,
+        -49.7031,
+        -27.0931
+      ],
+      "count": 681911,
+      "example": [
+        -56.1496,
+        -29.0104
+      ]
+    },
+    {
+      "uf": "RO",
+      "name": "Rondônia",
+      "region": "Norte",
+      "bounds": [
+        -66.8103,
+        -13.693,
+        -59.7794,
+        -7.9759
+      ],
+      "count": 198726,
+      "example": [
+        -62.193,
+        -10.6347
+      ]
+    },
+    {
+      "uf": "RR",
+      "name": "Roraima",
+      "region": "Norte",
+      "bounds": [
+        -64.8105,
+        -1.579,
+        -58.8955,
+        5.2718
+      ],
+      "count": 30426,
+      "example": [
+        -60.3705,
+        1.7593
+      ]
+    },
+    {
+      "uf": "SC",
+      "name": "Santa Catarina",
+      "region": "Sul",
+      "bounds": [
+        -53.8371,
+        -29.3551,
+        -48.3706,
+        -25.9768
+      ],
+      "count": 438656,
+      "example": [
+        -52.8709,
+        -26.891
+      ]
+    },
+    {
+      "uf": "SP",
+      "name": "São Paulo",
+      "region": "Sudeste",
+      "bounds": [
+        -53.1052,
+        -25.3089,
+        -44.1656,
+        -19.7862
+      ],
+      "count": 475264,
+      "example": [
+        -46.694,
+        -21.8806
+      ]
+    },
+    {
+      "uf": "SE",
+      "name": "Sergipe",
+      "region": "Nordeste",
+      "bounds": [
+        -38.2383,
+        -11.5686,
+        -36.3959,
+        -9.515
+      ],
+      "count": 125780,
+      "example": [
+        -37.3536,
+        -11.1093
+      ]
+    },
+    {
+      "uf": "TO",
+      "name": "Tocantins",
+      "region": "Norte",
+      "bounds": [
+        -50.7389,
+        -13.4682,
+        -45.6993,
+        -5.1684
+      ],
+      "count": 113256,
+      "example": [
+        -48.9367,
+        -7.1311
+      ]
+    }
+  ]
+}

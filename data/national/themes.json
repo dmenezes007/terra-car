@@ -1,0 +1,19 @@
+{
+  "imoveis":"Imóveis rurais",
+  "app":"Áreas de preservação permanente",
+  "reserva-legal":"Reserva legal",
+  "vegetacao-nativa":"Remanescentes de vegetação nativa",
+  "area-consolidada":"Áreas consolidadas",
+  "uso-restrito":"Uso restrito",
+  "hidrografia":"Hidrografia",
+  "nascentes":"Nascentes",
+  "servidao":"Servidão administrativa",
+  "pousio":"Áreas de pousio",
+  "banhado":"Banhados",
+  "vereda":"Veredas",
+  "manguezal":"Manguezais",
+  "restinga":"Restingas",
+  "declividade":"Declividade",
+  "borda-chapada":"Bordas de chapada",
+  "topo-morro":"Topos de morro"
+}

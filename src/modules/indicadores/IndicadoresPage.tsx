@@ -1,3 +1,4 @@
+import {NationalRanking} from '../atlas/NationalAtlas';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import * as echarts from 'echarts';
@@ -300,7 +301,7 @@ export const IndicadoresPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Editorial KPI Composition — Oversized Tabular Numerals */}
+      <div id="ranking-car" className="scroll-mt-20"><NationalRanking /></div>
       <section aria-label="Indicadores-chave verificados">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-[#171A17]/12 border border-[#171A17]/12">
           {indicators.map((ind) => (
@@ -410,3 +411,4 @@ export const IndicadoresPage: React.FC = () => {
     </div>
   );
 };
+

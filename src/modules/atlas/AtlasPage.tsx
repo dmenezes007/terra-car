@@ -1,9 +1,11 @@
+import {NationalAtlas} from './NationalAtlas';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {CarAtlasPanel} from './CarAtlasPanel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import {
   Compass,
   Download,
@@ -91,6 +93,7 @@ export const AtlasPage: React.FC = () => {
 
     let map: maplibregl.Map;
     try {
+      maplibregl.setWorkerUrl(workerUrl);
       map = new maplibregl.Map({
         container: mapContainerRef.current,
         style: 'https://tiles.openfreemap.org/styles/positron',
@@ -373,11 +376,7 @@ export const AtlasPage: React.FC = () => {
       setStatusMessage(
         `Camada importada com ${res.acceptedCount} feições (${res.geodesicAreaTotalHa.toLocaleString('pt-BR')} ha geodésicos). ${res.privacyNote}`,
       );
-      const [layerRes, fc] = await Promise.all([
-        terraCarApi.getLayers(),
-        terraCarApi.getFeatures('imported_user_geojson'),
-      ]);
-      setLayers(layerRes.layers);
+      const fc = res.preview;
       const map = mapRef.current;
       if (map && mapReady) {
         if (map.getSource('imported_user_geojson')) {
@@ -407,13 +406,12 @@ export const AtlasPage: React.FC = () => {
 
   const handleExportCurrentGeoJson = async () => {
     try {
-      const exp = await terraCarApi.createExport('geojson', {
+      const exp = await terraCarApi.downloadExport('geojson', {
         dataset: 'municipios_rj',
         operator: 'AND',
         page: 1,
         pageSize: 100,
       });
-      window.location.href = exp.downloadUrl;
       setStatusMessage(`Exportação GeoJSON pronta (${exp.recordCount} feições, ${(exp.byteLength / 1024).toFixed(1)} KB).`);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Falha na exportação.');
@@ -499,7 +497,7 @@ export const AtlasPage: React.FC = () => {
       <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Analytical Control Rail */}
         <aside className="lg:col-span-4 space-y-6 bg-[#FFFFFF] border border-[#171A17]/12 p-5">
-          {/* Territory Search */}
+          <NationalAtlas map={mapReady ? mapRef.current : null} />
           <div>
             <label htmlFor="atlas-search" className="block text-xs font-semibold text-[#171A17]">
               Buscar território (UF, município RJ ou código IBGE)
@@ -704,7 +702,7 @@ export const AtlasPage: React.FC = () => {
         </aside>
 
         {/* Right Map or Accessible Tabular View */}
-        <div className="lg:col-span-8 space-y-4">
+        <div className="lg:col-span-8 space-y-4 lg:sticky lg:top-16">
           {viewMode === 'mapa' ? (
             <div className="relative bg-[#DFE9D4]/40 border border-[#171A17]/15 h-[560px] sm:h-[620px]">
               {mapError ? (
@@ -887,3 +885,5 @@ export const AtlasPage: React.FC = () => {
     </div>
   );
 };
+
+
