@@ -1,3 +1,5 @@
+import {useSearchParams} from 'react-router-dom';
+import ibgeStates from '../../../data/samples/ibge_ufs.json';
 import type {Key} from './environment';
 import {EnvironmentalPanel} from './EnvironmentalPanel';
 import {MunicipalAtlas,type ViewHandler} from './MunicipalAtlas';
@@ -61,14 +63,17 @@ export function NationalRanking(){
 }
 
 export function NationalAtlas({map,measuring,onView,onLegend}:{onLegend:(ids:Key[])=>void;onView:ViewHandler;map:AtlasMap|null;measuring:boolean}){
-  const [municipal,setMunicipal]=useState(()=>new URLSearchParams(location.search).get('municipios')==='1');
-  const [uf,setUf]=useState(()=>states.find(r=>r.uf===new URLSearchParams(location.search).get('uf'))?.uf??'DF');
-  const row=states.find(r=>r.uf===uf)!;
+  const [params,setParams]=useSearchParams();
+  const territory=params.get('territory')??'';
+  const requested=params.get('uf')??ibgeStates.find(s=>String(s.id)===territory.slice(0,2))?.sigla;
+  const row=states.find(r=>r.uf===requested);
+  const uf=row?.uf??'BR';
+  const municipal=params.get('municipios')!=='0';
   const [tables,setTables]=useState<Table[]>([]);
   const availableTables=tables.filter(t=>t.uf===uf);
   const [local,setLocal]=useState<Local[]>([]);
   const [theme,setTheme]=useState<keyof typeof themes>(new URLSearchParams(location.search).get('tema')==='historico'?'historico':'imoveis');
-  const [bbox,setBox]=useState(()=>example(row));
+  const [bbox,setBox]=useState(()=>row?example(row):'');
   const [page,setPage]=useState<Page>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -87,6 +92,20 @@ export function NationalAtlas({map,measuring,onView,onLegend}:{onLegend:(ids:Key
   },[map,choropleth]);
   const [opacity,setOpacity]=useState(50);
   const request=useRef<AbortController|null>(null);
+  const point=useRef<number[]|undefined>(undefined);
+  function choose(next:string,code='',metric='pop',coords?:number[]){
+    point.current=coords;
+    setChoropleth(false);
+    setParams({uf:next,municipios:'1',municipio:code,indicador:metric});
+  }
+  useEffect(()=>{
+    request.current?.abort();
+    setBusy(false);setPage(undefined);setError('');
+    const coords=point.current;
+    point.current=undefined;
+    setBox(coords?[coords[0]-.01,coords[1]-.01,coords[0]+.01,coords[1]+.01].map(v=>v.toFixed(5)).join(','):row?example(row):'');
+    setTheme(params.get('tema')==='historico'?'historico':'imoveis');
+  },[uf]);
   const layers=local.filter(c=>c.uf===uf);
   useEffect(()=>{
     fetch('/api/v1/national/catalog').then(r=>r.json()).then(v=>{setLocal(v.local??[]);setTables(v.tables??[])}).catch(()=>setError('Catálogo local indisponível.'));
@@ -132,28 +151,26 @@ export function NationalAtlas({map,measuring,onView,onLegend}:{onLegend:(ids:Key
     finally{if(!controller.signal.aborted)setBusy(false)}
   }
   useEffect(()=>{
-    if(location.hash==='#nacional')void query();
+    if(row&&location.hash==='#nacional')void query();
   },[]);
   return <section id="nacional" className="scroll-mt-20 space-y-3 text-sm text-[#142D28]">
     <h2 className="font-display text-xl font-semibold">CAR nacional</h2>
     <p>{number(total)} registros em 27 UFs · {date}</p>
-    <label className="block"><input type="checkbox" checked={choropleth} disabled={!map} onChange={e=>{setChoropleth(e.target.checked);setMunicipal(false)}}/> Mapa de registros por UF</label>
+    <label className="block"><input type="checkbox" checked={choropleth} disabled={!map} onChange={e=>{setChoropleth(e.target.checked);setParams({uf,municipios:e.target.checked?'0':'1'})}}/> Mapa de registros por UF</label>
     {choropleth&&<div className="text-xs"><div className="flex h-3">{['#e4f1db','#b4d69b','#76b578','#318563','#07564e'].map(color=><span key={color} className="flex-1" style={{background:color}}/>)}</div>Faixas em milhares, do claro ao escuro: &lt;50 · 50–149 · 150–299 · 300–599 · 600 ou mais.</div>}
     <label className={label}>Unidade federativa
-      <select aria-label="Unidade federativa" disabled={busy} value={uf} className={field} onChange={e=>{
-        const next=states.find(r=>r.uf===e.target.value)!;
-        setUf(next.uf);setBox(example(next));setTheme('imoveis');setPage(undefined);setError('');
-        const [w,s,x,y]=next.bounds;map?.fitBounds([w,s,x,y],{padding:18,duration:0});
-      }}>{[...states].sort((a,b)=>a.uf.localeCompare(b.uf)).map(r=><option key={r.uf} value={r.uf}>{r.uf} · {r.name}</option>)}</select>
+      <select aria-label="Unidade federativa" disabled={busy} value={uf} className={field} onChange={e=>choose(e.target.value)}>
+        <option value="BR">Brasil · 27 UFs</option>{[...states].sort((a,b)=>a.uf.localeCompare(b.uf)).map(r=><option key={r.uf} value={r.uf}>{r.uf} · {r.name}</option>)}</select>
     </label>
-    <label className="block font-semibold"><input type="checkbox" checked={municipal} onChange={e=>{setMunicipal(e.target.checked);setChoropleth(false)}}/> Explorar municípios · IBGE e CAR</label>
-    {municipal&&<MunicipalAtlas onView={onView} key={uf} uf={uf} map={map} measuring={measuring} onPoint={(x,y)=>{
+    <label className="block font-semibold"><input type="checkbox" checked={municipal} onChange={e=>{setParams({uf,municipios:e.target.checked?'1':'0'});setChoropleth(false)}}/> Explorar municípios · IBGE e CAR</label>
+    {uf!=='BR'&&<button className="underline font-semibold" onClick={()=>choose('BR')}>Buscar em todo o Brasil</button>}
+    {municipal&&<MunicipalAtlas choose={choose} onView={onView} key={uf+':'+(params.get('municipio')??territory)} uf={uf} map={map} measuring={measuring} onPoint={(x,y)=>{
       if(!busy){setBox([x-.01,y-.01,x+.01,y+.01].map(v=>v.toFixed(5)).join(','));setPage(undefined)}
     }}/>}
-    <div className="bg-[#EAF2E9] p-3 rounded">
+    {row&&<div className="bg-[#EAF2E9] p-3 rounded">
       <strong className="block text-xl">{number(row.count)} atuais · {number(past[row.uf])} históricos</strong>
       <a className="underline" href="/indicadores#ranking-car">Comparar UFs e baixar CSV</a>
-    </div>
+    </div>}
     {availableTables.length>0&&<details className="bg-stone-50 p-3 text-xs">
       <summary className="cursor-pointer font-semibold">{availableTables.length} tabelas CSV · {uf}</summary>
       <p className="my-2">Totais por tabela. As contagens municipais estão disponíveis acima. O cruzamento dos CSVs por imóvel está disponível apenas na instalação local. As áreas dos temas podem se sobrepor. Os CSVs descrevem atributos e não delimitam polígonos.</p>
@@ -163,6 +180,7 @@ export function NationalAtlas({map,measuring,onView,onLegend}:{onLegend:(ids:Key
       {!availableTables.some(t=>t.kind==='HIDROGRAFIA')&&<p>Hidrografia indisponível nesta UF.</p>}
     </details>}
     <EnvironmentalPanel onLegend={onLegend} map={map} page={page}/>
+    {row?<>
     <label className={label}>Tema do recorte
       <select disabled={busy} className={field} value={theme} onChange={e=>{setTheme(e.target.value as keyof typeof themes);setPage(undefined)}}>
         {Object.entries(themes).map(([key,name])=>{
@@ -218,6 +236,7 @@ export function NationalAtlas({map,measuring,onView,onLegend}:{onLegend:(ids:Key
         <button className={button} onClick={()=>save(uf+'-'+theme+'-'+page.start+'.geojson',JSON.stringify(page))}>GeoJSON da página</button>
       </div>
     </div>}
+    </>:<p>Escolha uma UF ou um município para consultar imóveis do CAR.</p>}
     <fieldset className="space-y-2">
       <legend className="font-semibold">Referências ambientais · INPE</legend>
       {Object.entries(overlays).map(([key,name])=><label key={key} className="block"><input type="checkbox" disabled={!map} checked={visible.includes(key)} onChange={e=>setVisible(e.target.checked?[...visible,key]:visible.filter(x=>x!==key))}/> {name}</label>)}

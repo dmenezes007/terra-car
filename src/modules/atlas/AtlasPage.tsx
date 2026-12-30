@@ -47,13 +47,13 @@ export const AtlasPage: React.FC = () => {
   const [layers, setLayers] = useState<LayerDefinition[]>([]);
   const [territories, setTerritories] = useState<TerritoryRecord[]>([]);
   const [layerVisibility, setLayerVisibility] = useState<Record<string, boolean>>({
-    rj_municipios: true,
+
     uf_limites: true,
     car_demo_parcelas: true,
     imported_user_geojson: true,
   });
   const [layerOpacity, setLayerOpacity] = useState<Record<string, number>>({
-    rj_municipios: 0.72,
+
     uf_limites: 0.3,
     car_demo_parcelas: 0.82,
     imported_user_geojson: 0.85,
@@ -80,7 +80,7 @@ export const AtlasPage: React.FC = () => {
     Promise.all([terraCarApi.getLayers(), terraCarApi.getTerritories()])
       .then(([layerRes, terrRes]) => {
         if (!active) return;
-        setLayers(layerRes.layers);
+        setLayers(layerRes.layers.filter(l=>l.id!=='rj_municipios'));
         setTerritories(terrRes.territories);
       })
       .catch((err) => {
@@ -101,8 +101,8 @@ export const AtlasPage: React.FC = () => {
       map = new maplibregl.Map({
         container: mapContainerRef.current,
         style: 'https://tiles.openfreemap.org/styles/positron',
-        center: [-42.65, -22.35], // Rio de Janeiro Pilot Territory
-        zoom: 7.2,
+        center: [-53, -14],
+        zoom: 3.4,
         pitch: 0,
         attributionControl: false,
       });
@@ -139,9 +139,8 @@ export const AtlasPage: React.FC = () => {
       initialized = true;
       window.clearTimeout(timer);
       try {
-        const [ufFc, rjFc, demoFc] = await Promise.all([
+        const [ufFc, demoFc] = await Promise.all([
           terraCarApi.getFeatures('uf_limites'),
-          terraCarApi.getFeatures('rj_municipios'),
           terraCarApi.getFeatures('car_demo_parcelas'),
         ]);
 
@@ -163,40 +162,6 @@ export const AtlasPage: React.FC = () => {
           paint: {
             'line-color': '#344F3C',
             'line-width': 1.2,
-          },
-        });
-
-        // 2. Official IBGE 92 Rio de Janeiro Pilot Municipalities (choropleth by harvestedAreaHa2023)
-        map.addSource('rj_municipios', { type: 'geojson', data: rjFc as any });
-        map.addLayer({
-          id: 'rj_municipios-fill',
-          type: 'fill',
-          source: 'rj_municipios',
-          paint: {
-            'fill-color': [
-              'case',
-              ['==', ['get', 'harvestedAreaHa2023'], null],
-              '#DFE9D4',
-              [
-                'interpolate',
-                ['linear'],
-                ['coalesce', ['get', 'harvestedAreaHa2023'], 0],
-                0, '#DFE9D4',
-                500, '#9EC788',
-                3000, '#4E9A54',
-                15000, '#004D32',
-              ],
-            ],
-            'fill-opacity': 0.72,
-          },
-        });
-        map.addLayer({
-          id: 'rj_municipios-line',
-          type: 'line',
-          source: 'rj_municipios',
-          paint: {
-            'line-color': '#142D28',
-            'line-width': 0.9,
           },
         });
 
@@ -242,7 +207,7 @@ export const AtlasPage: React.FC = () => {
           if (map.getLayer('municipios-nacionais') &&
               map.queryRenderedFeatures(e.point, {layers:['municipios-nacionais']}).length) return;
           const hits = map.queryRenderedFeatures(e.point, {
-            layers: ['car_demo_parcelas-fill', 'rj_municipios-fill', 'uf_limites-fill'].filter((id) =>
+            layers: ['car_demo_parcelas-fill', 'uf_limites-fill'].filter((id) =>
               Boolean(map.getLayer(id)),
             ),
           });
@@ -260,7 +225,7 @@ export const AtlasPage: React.FC = () => {
           }
         });
 
-        ['car_demo_parcelas-fill', 'rj_municipios-fill', 'uf_limites-fill'].forEach((lid) => {
+        ['car_demo_parcelas-fill', 'uf_limites-fill'].forEach((lid) => {
           map.on('mouseenter', lid, () => {
             map.getCanvas().style.cursor = measureModeRef.current ? 'crosshair' : 'pointer';
           });
@@ -290,7 +255,7 @@ export const AtlasPage: React.FC = () => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    (['rj_municipios', 'uf_limites', 'car_demo_parcelas', 'imported_user_geojson'] as const).forEach((lid) => {
+    (['uf_limites', 'car_demo_parcelas', 'imported_user_geojson'] as const).forEach((lid) => {
       const vis = layerVisibility[lid] ? 'visible' : 'none';
       const op = layerOpacity[lid] ?? 0.7;
       if (map.getLayer(`${lid}-fill`)) {
@@ -327,7 +292,7 @@ export const AtlasPage: React.FC = () => {
 
   // Fly to URL ?territory= on load
   useEffect(() => {
-    if(municipal)return;
+    if(searchParams.get('municipios')!=='0')return;
     const tid = searchParams.get('territory');
     if (!tid || !mapReady || territories.length === 0) return;
     const found = territories.find((t) => t.ibgeCode === tid || t.id === tid);
@@ -342,14 +307,14 @@ export const AtlasPage: React.FC = () => {
 
   const filteredTerritories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return territories.filter((t) => t.isPilot).slice(0, 12);
+    if (!q) return territories.filter((t) => t.level !== 'municipio');
     return territories
       .filter(
         (t) =>
-          t.name.toLowerCase().includes(q) ||
+          t.level!=='municipio' && (t.name.toLowerCase().includes(q) ||
           t.ibgeCode.startsWith(q) ||
           (t.uf && t.uf.toLowerCase() === q) ||
-          (t.mesoregion && t.mesoregion.toLowerCase().includes(q)),
+          (t.mesoregion && t.mesoregion.toLowerCase().includes(q))),
       )
       .slice(0, 16);
   }, [territories, searchQuery]);
@@ -438,13 +403,13 @@ export const AtlasPage: React.FC = () => {
       return;
     }
     try {
-      const exp = await terraCarApi.downloadExport('geojson', {
-        dataset: 'municipios_rj',
-        operator: 'AND',
-        page: 1,
-        pageSize: 100,
-      });
-      setStatusMessage(`Exportação GeoJSON pronta (${exp.recordCount} feições, ${(exp.byteLength / 1024).toFixed(1)} KB).`);
+      const data=await terraCarApi.getFeatures('uf_limites');
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/geo+json'}));
+      a.download='ufs.geojson';
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+      setStatusMessage('Exportação das UFs pronta.');
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Falha na exportação.');
     }
@@ -536,9 +501,9 @@ export const AtlasPage: React.FC = () => {
         {/* Left Analytical Control Rail */}
         <aside className="lg:col-span-4 space-y-6 bg-[#FFFFFF] border border-[#171A17]/12 p-5">
           <NationalAtlas onLegend={setLegend} onView={setMunicipal} measuring={measureMode} map={mapReady ? mapRef.current : null} />
-          <div>
+          {searchParams.get('municipios')==='0'&&<div>
             <label htmlFor="atlas-search" className="block text-xs font-semibold text-[#171A17]">
-              Buscar território (UF, município RJ ou código IBGE)
+              Buscar estado por nome, UF ou código IBGE
             </label>
             <div className="mt-1.5 relative">
               <Search className="w-4 h-4 text-[#5C6860] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
@@ -547,7 +512,7 @@ export const AtlasPage: React.FC = () => {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Ex.: Campos dos Goytacazes, 3301009, MG..."
+                placeholder="Ex.: Amazonas, 13, MG..."
                 className="w-full pl-9 pr-3 py-2 text-sm bg-[#F6F6F0] border border-[#171A17]/20 text-[#171A17]"
               />
             </div>
@@ -560,13 +525,6 @@ export const AtlasPage: React.FC = () => {
                 className="px-2.5 py-1 text-xs font-medium bg-[#F6F6F0] border border-[#171A17]/15 hover:bg-[#DFE9D4] cursor-pointer"
               >
                 Brasil (27 UFs)
-              </button>
-              <button
-                type="button"
-                onClick={() => mapRef.current?.flyTo({ center: [-42.65, -22.35], zoom: 7.2, duration: 850 })}
-                className="px-2.5 py-1 text-xs font-medium bg-[#DFE9D4] border border-[#004D32]/30 text-[#004D32] hover:bg-[#C5F64A]/40 cursor-pointer"
-              >
-                Piloto RJ (92 mun.)
               </button>
               <button
                 type="button"
@@ -612,7 +570,7 @@ export const AtlasPage: React.FC = () => {
                 </li>
               ))}
             </ul>
-          </div>
+          </div>}
 
           {/* Layer Management & Opacity Controls */}
           <div className="pt-4 border-t border-[#171A17]/12">
@@ -765,15 +723,6 @@ export const AtlasPage: React.FC = () => {
                   {environmentalLayers[k].name} · {environmentalLayers[k].agency}
                 </div>)}
                 {municipal ? <div className="font-semibold">{municipal.uf} · {municipal.title}<br/>Claro a escuro por quintil · cinza sem dado</div> : legend.length ? null : <>
-                <div className="font-semibold">Legenda · Área agrícola colhida (IBGE PAM 2023)</div>
-                <div className="mt-1.5 flex items-center gap-2">
-                  <span className="inline-block w-3 h-3 bg-[#DFE9D4] border border-[#171A17]/20" />
-                  <span>0 / N.D.</span>
-                  <span className="inline-block w-3 h-3 bg-[#9EC788] border border-[#171A17]/20" />
-                  <span>500 ha</span>
-                  <span className="inline-block w-3 h-3 bg-[#004D32]" />
-                  <span>15k+ ha</span>
-                </div>
                 <div className="mt-1 flex items-center gap-2 text-[#5C6860]">
                   <span className="inline-block w-3 h-3 bg-[#C5F64A] border border-[#142D28]" />
                   <span>Parcelas modelo CAR (Demonstração não oficial)</span>
@@ -786,7 +735,7 @@ export const AtlasPage: React.FC = () => {
               <table className="w-full text-sm text-left">
                 <thead className="sticky top-0 bg-stone-100"><tr><th>IBGE</th><th>Município · {municipal.uf}</th><th>{municipal.title}</th></tr></thead>
                 <tbody>{municipal.features.map(({properties:p})=><tr key={p.code} className="border-b">
-                  <td>{p.code}</td><td className="py-2">{p.name}</td><td>{p[municipal.metric]?.toLocaleString('pt-BR')??'Sem dado'}</td>
+                  <td>{p.code}</td><td className="py-2">{p.name} · {p.uf}</td><td>{p[municipal.metric]?.toLocaleString('pt-BR')??'Sem dado'}</td>
                 </tr>)}</tbody>
               </table>
             </div>
@@ -804,7 +753,7 @@ export const AtlasPage: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-[#171A17]/8">
                   {territories
-                    .filter((t) => t.isPilot)
+                    .filter((t) => t.level !== 'municipio')
                     .map((t) => (
                       <tr key={t.id} className="hover:bg-[#F6F6F0]">
                         <td className="py-2.5 px-3 font-mono-data tabular-nums">{t.ibgeCode}</td>
@@ -927,7 +876,7 @@ export const AtlasPage: React.FC = () => {
               </div>
             ) : (
               <p className="text-xs text-[#5C6860]">
-                Clique em qualquer município do Rio de Janeiro, Unidade Federativa ou parcela de demonstração no mapa para inspecionar atributos geodésicos, área oficial e proveniência.
+                Selecione um município no mapa ou na lista para ver seus indicadores no painel municipal.
               </p>
             )}
 

@@ -1,4 +1,5 @@
-import {describe,expect,it} from 'vitest';
+import {municipalData} from '../src/modules/atlas/MunicipalAtlas';
+import {describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import inventory from '../data/national/inventory.json';
 import {folderId,selectFiles} from '../scripts/drive-sicar.mjs';
@@ -24,6 +25,22 @@ describe('Pacotes municipais',()=>{
     }
     expect(ids.size).toBe(5571);
     expect(northern).toBe(27172);
+  });
+  it('abre o Brasil inteiro por padrão e atende recortes da UF sem misturar os dados',async()=>{
+    const fetcher=vi.fn(async (url:string)=>new Response(readFileSync('public'+url,'utf8')));
+    vi.stubGlobal('fetch',fetcher);
+    try{
+      const {signal}=new AbortController();
+      const national=await municipalData('BR',signal);
+      expect(national.features).toHaveLength(5571);
+      expect(new Set(national.features.map(f=>f.properties.uf)).size).toBe(27);
+      expect(national.features.find(f=>f.properties.code==='1302603')?.properties.name).toBe('Manaus');
+      fetcher.mockClear();
+      const pa=await municipalData('PA',signal);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(pa.features).toHaveLength(144);
+      expect(pa.features.every(f=>f.properties.uf==='PA')).toBe(true);
+    }finally{vi.unstubAllGlobals()}
   });
   it('limita a sincronização à pasta e aos temas esperados',()=>{
     const id='1234567890a';

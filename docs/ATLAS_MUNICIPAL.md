@@ -1,6 +1,6 @@
 # Atlas municipal
 
-Acesse /atlas?uf=PA&municipios=1 ou escolha a UF no painel CAR nacional e marque “Explorar municípios”. O ranking, a pesquisa e o CSV funcionam sem WebGL. No mapa, selecionar um município pela lista aproxima o enquadramento. Clicar no polígono também define um recorte de 0,02° para a consulta de imóveis. O recorte pode incluir vizinhos. O piloto do RJ continua separado.
+Abra /atlas para carregar os municípios das 27 UFs. Procure um nome, sigla ou código IBGE no painel municipal. A seleção de um município abre o recorte da UF e mantém o indicador quando disponível. Use “Buscar em todo o Brasil” para voltar. Links como /atlas?uf=PA carregam só a UF solicitada. O ranking, a pesquisa e o CSV funcionam sem WebGL. No mapa, selecionar um município pela lista aproxima o enquadramento. Clicar no polígono também define um recorte de 0,02° para a consulta de imóveis. O recorte pode incluir vizinhos. O Rio de Janeiro usa o mesmo fluxo das demais UFs.
 
 ## Dados e limites
 
