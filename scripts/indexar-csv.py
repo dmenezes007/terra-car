@@ -4,7 +4,7 @@ from pathlib import Path
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 ROOT=Path(__file__).resolve().parents[1]
-folder=ROOT/'geosservicos'
+folder=Path(os.environ.get('SICAR_CSV_DIR', ROOT/'geosservicos'))
 out=ROOT/'.car-staging'
 out.mkdir(exist_ok=True)
 kinds=['AREA_IMOVEL','APP','AREA_CONSOLIDADA','AREA_POUSIO','HIDROGRAFIA','RESERVA_LEGAL','SERVIDAO_ADMINISTRATIVA','USO_RESTRITO','VEGETACAO_NATIVA']

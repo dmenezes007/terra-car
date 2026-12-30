@@ -19,71 +19,79 @@ export const NARRATIVE_MOVEMENTS: MovementSpec[] = [
     id: 'origem',
     roman: 'I',
     name: 'Origem',
-    start: 0.0,
-    end: 0.2,
-    anchor: 0.04,
-    headline: 'Tudo começa na terra.',
-    supporting:
-      'O território brasileiro reúne paisagens, ecossistemas, histórias e possibilidades que ultrapassam aquilo que nossos olhos conseguem perceber.',
+    start: 0,
+    end: 0.15,
+    anchor: 0.035,
+    headline: 'Tudo começa com uma gota.',
+    supporting: 'Das nuvens às margens de um rio, acompanhe a água pelo Brasil rural.',
     editorialAlign: 'left',
+    contextTag: 'Paisagem ilustrativa',
     themeTone: 'dark',
-    contextTag: 'Cena conceitual de relevo · Abertura atmosférica',
   },
   {
     id: 'territorio',
     roman: 'II',
     name: 'Território',
-    start: 0.2,
-    end: 0.4,
-    anchor: 0.3,
-    headline: 'Cada território possui uma identidade.',
-    supporting:
-      'Compreender a terra começa por reconhecer seus limites, suas características e suas relações com o espaço que a envolve.',
-    editorialAlign: 'left',
+    start: 0.15,
+    end: 0.30,
+    anchor: 0.23,
+    headline: 'Milhões de imóveis. Um território conectado.',
+    supporting: 'Entre lavouras e matas, um mesmo rio atravessa diferentes propriedades.',
+    editorialAlign: 'right',
+    contextTag: 'Brasil rural',
     themeTone: 'dark',
-    contextTag: 'Piloto verificado: Rio de Janeiro (IBGE UF 33 · 92 municípios)',
+  },
+  {
+    id: 'floresta',
+    roman: 'III',
+    name: 'Floresta',
+    start: 0.30,
+    end: 0.45,
+    anchor: 0.38,
+    headline: 'A vida atravessa as divisas.',
+    supporting: 'A mata ciliar liga fragmentos de floresta. Entre as copas, aves encontram alimento e abrigo.',
+    editorialAlign: 'left',
+    contextTag: 'Mata ciliar',
+    themeTone: 'dark',
+  },
+  {
+    id: 'agua',
+    roman: 'IV',
+    name: 'Água',
+    start: 0.45,
+    end: 0.60,
+    anchor: 0.555,
+    headline: 'Um rio, muitas vidas.',
+    supporting: 'A água que escorre pelas folhas chega aos rios. Sob a superfície, outro mundo depende da proteção das margens.',
+    editorialAlign: 'right',
+    contextTag: 'Ecossistemas aquáticos',
+    themeTone: 'dark',
   },
   {
     id: 'camadas',
-    roman: 'III',
+    roman: 'V',
     name: 'Camadas',
-    start: 0.4,
-    end: 0.6,
-    anchor: 0.5,
-    headline: 'O que vemos é apenas uma dimensão.',
-    supporting:
-      'Sob uma mesma paisagem coexistem diferentes informações ambientais, geográficas e cadastrais.',
-    editorialAlign: 'right',
-    themeTone: 'dark',
-    contextTag: 'Corte conceitual explodido · Esquema do Código Florestal',
-  },
-  {
-    id: 'inteligencia',
-    roman: 'IV',
-    name: 'Inteligência',
-    start: 0.6,
-    end: 0.82,
+    start: 0.60,
+    end: 0.8,
     anchor: 0.72,
-    headline: 'Quando a terra se transforma em informação.',
-    supporting:
-      'Dados estruturados, acessíveis e contextualizados ampliam nossa capacidade de compreender o território e orientar decisões.',
-    editorialAlign: 'left',
+    headline: 'Conhecer para preservar.',
+    supporting: 'Compare o perímetro do imóvel com a vegetação, a Reserva Legal e a Área de Preservação Permanente. Geometrias ilustrativas.',
+    editorialAlign: 'right',
+    contextTag: 'Simulação cadastral',
     themeTone: 'dark',
-    contextTag: 'Agregação espacial conceitual · Indicadores oficiais IBGE',
   },
   {
     id: 'futuro',
-    roman: 'V',
-    name: 'Futuro',
-    start: 0.82,
-    end: 1.0,
-    anchor: 0.94,
-    headline: 'Conhecer é o primeiro passo para transformar.',
-    supporting:
-      'O acesso qualificado à informação territorial pode ampliar a transparência, fortalecer políticas públicas e contribuir para decisões ambientalmente responsáveis.',
-    editorialAlign: 'center',
+    roman: 'VI',
+    name: 'Atlas',
+    start: 0.8,
+    end: 1,
+    anchor: 0.96,
+    headline: 'Explore o Brasil. Descubra o Terra CAR.',
+    supporting: 'Dos municípios do Rio de Janeiro às 27 unidades da Federação. Consulte sua região no Atlas.',
+    editorialAlign: 'left',
+    contextTag: 'Limites territoriais · IBGE',
     themeTone: 'dark',
-    contextTag: 'Plataforma Aberta Terra CAR · 8 módulos integrados',
   },
 ];
 
@@ -262,13 +270,7 @@ export interface DeterministicSceneState {
   cameraFov: number;
   fogDensity: number;
   mistOpacity: number;
-  contourReveal: number;
   boundaryReveal: number;
-  parcelCutawayReveal: number; // 0 = continuous seamless landscape in Origem, 1 = sculpted cutaway diorama
-  layerExplosion: number; // 0 = unified, 1 = fully exploded
-  hexGridReveal: number; // 0 = hidden, 1 = active in Movement IV
-  darkAnalyticalMix: number; // 0 = daylight natural, 1 = dark mineral analytical
-  sunIntensity: number;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -276,12 +278,8 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 /**
- * Pure Centripetal-like Catmull-Rom 3D spline evaluation over 5 control points for
+ * Pure Centripetal-like Catmull-Rom 3D spline evaluation over evenly spaced control points for
  * continuous, kink-free cinematic crane/dolly motion across all 5 movements.
  */
 function evalCatmullRom3(
@@ -334,63 +332,33 @@ export function evaluateNarrativeTimeline(rawT: number, isMobile: boolean): Dete
   // Graceful editorial cross-dissolve at chapter boundaries (always crisp at t = 0 and t = 1)
   const fadeIn = movementIndex === 0 ? 1 : smoothstep(0.0, 0.14, movementLocalProgress);
   const fadeOut = movementIndex === NARRATIVE_MOVEMENTS.length - 1 ? 1 : 1 - smoothstep(0.86, 1.0, movementLocalProgress);
-  const editorialOpacity = Math.max(0.12, Math.min(1, fadeIn * fadeOut));
+  const editorialOpacity = fadeIn * fadeOut;
   const editorialShiftPx = (1 - fadeIn) * 14 - (1 - fadeOut) * 10;
 
-  // Independent mobile composition: pull camera back and shift target downward so the parcel
-  // sits cleanly in the upper 52% of narrow screens while editorial copy occupies the lower third.
-  const zScale = isMobile ? 1.48 : 1.0;
-  const mobileTargetYOffset = isMobile ? -1.15 : 0.0;
-
-  const camWaypoints: Array<[number, number, number]> = [
-    [1.4, 7.6, 14.8 * zScale], // I. Origem: sweeping low-oblique valley & sunlit Serra horizon
-    [-4.6, 5.9, 9.8 * zScale], // II. Território: authoritative cartographic parcel reveal
-    [5.6, 5.1, 9.2 * zScale], // III. Camadas: architectural side-oblique exploded cross-section
-    [-3.4, 8.2, 8.4 * zScale], // IV. Inteligência: high analytical emerald-mineral overview
-    [0.6, 6.0, 11.8 * zScale], // V. Futuro: serene golden-hour reintegration
+  // Retiming the valley lets the macro shot begin just beyond the canopy.
+  const flight = t < .42 ? t * .5 / .42 : t < .6 ? .5 + (t-.42)*.1/.18 : t;
+  // Equal scroll intervals. Separate pitch from position at the valley floor.
+  const cameraPos = evalCatmullRom3([
+    [-52,245,194], [-40,184,152], [-28,127,108], [-21,72,65],
+    [-14,24,32], [-10,6.6,10], [-11,17,-5], [8,68,-8],
+    [28,98,14], [48,124,52], [64,158,97],
+  ], flight);
+  const pitch = evalCatmullRom3([
+    [0,.55,0], [0,.9,0], [0,1.03,0], [0,.92,0], [0,.73,0],
+    [0,.16,0], [0,.85,0], [0,1.34,0], [0,1.25,0], [0,1,0], [0,.72,0],
+  ], flight)[1];
+  const yaw = .21 - .55 * smoothstep(.48,.86,flight);
+  if (isMobile) cameraPos[2] += 2;
+  const [x,y,z] = cameraPos;
+  const cameraTarget: [number,number,number] = [
+    x + Math.sin(yaw), y - Math.tan(pitch) - (isMobile ? .07 : 0), z - Math.cos(yaw),
   ];
-
-  const targetWaypoints: Array<[number, number, number]> = [
-    [-0.4, 0.65 + mobileTargetYOffset, -0.4],
-    [0.15, 0.25 + mobileTargetYOffset, 0.0],
-    [-0.35, 1.55 + mobileTargetYOffset * 0.65, 0.0],
-    [0.0, 0.65 + mobileTargetYOffset * 0.85, 0.0],
-    [0.0, 0.35 + mobileTargetYOffset * 0.75, 0.0],
-  ];
-
-  const cameraPos = evalCatmullRom3(camWaypoints, t);
-  const cameraTarget = evalCatmullRom3(targetWaypoints, t);
-
-  const mistOpacity = 1 - smoothstep(0.03, 0.24, t);
-  const parcelCutawayReveal = smoothstep(0.16, 0.34, t) * (1 - smoothstep(0.86, 0.98, t) * 0.55);
-  const contourReveal = smoothstep(0.17, 0.31, t) * (1 - smoothstep(0.84, 0.95, t) * 0.65);
-  const boundaryReveal = smoothstep(0.18, 0.33, t);
-  const layerExplosion = smoothstep(0.38, 0.5, t) * (1 - smoothstep(0.6, 0.7, t));
-  const hexGridReveal = smoothstep(0.61, 0.72, t) * (1 - smoothstep(0.82, 0.91, t));
-  const darkAnalyticalMix = smoothstep(0.55, 0.67, t) * (1 - smoothstep(0.83, 0.95, t));
-
-  const fogDensity = lerp(0.029, 0.013, smoothstep(0.0, 0.26, t)) + darkAnalyticalMix * 0.008;
-  const sunIntensity = lerp(1.78, 1.05, darkAnalyticalMix);
-  const cameraFov = lerp(40, 35, smoothstep(0.18, 0.5, t)) + smoothstep(0.82, 1.0, t) * 4.5;
-
+  const cameraFov = (isMobile ? 68 : 55) + 7 * smoothstep(.32,.49,t) * (1-smoothstep(.51,.69,t));
+  const fogDensity = 1 / (80 + y * 1.6);
+  const mistOpacity = 1 - smoothstep(.12,.24,t);
+  const boundaryReveal = smoothstep(.60,.68,t) * (1 - smoothstep(.8,.94,t));
   return {
-    progress: t,
-    movementIndex,
-    movement,
-    movementLocalProgress,
-    editorialOpacity,
-    editorialShiftPx,
-    cameraPos,
-    cameraTarget,
-    cameraFov,
-    fogDensity,
-    mistOpacity,
-    contourReveal,
-    boundaryReveal,
-    parcelCutawayReveal,
-    layerExplosion,
-    hexGridReveal,
-    darkAnalyticalMix,
-    sunIntensity,
+    progress: t, movementIndex, movement, movementLocalProgress, editorialOpacity,
+    editorialShiftPx, cameraPos, cameraTarget, cameraFov, fogDensity, mistOpacity, boundaryReveal,
   };
 }

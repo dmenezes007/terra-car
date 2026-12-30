@@ -1,3 +1,6 @@
+import type {Key} from './environment';
+import {EnvironmentalPanel} from './EnvironmentalPanel';
+import {MunicipalAtlas,type ViewHandler} from './MunicipalAtlas';
 import {useEffect,useState,useRef} from 'react';
 import type {Map as AtlasMap} from 'maplibre-gl';
 import inventory from '../../../data/national/inventory.json';
@@ -57,7 +60,8 @@ export function NationalRanking(){
   </section>
 }
 
-export function NationalAtlas({map}:{map:AtlasMap|null}){
+export function NationalAtlas({map,measuring,onView,onLegend}:{onLegend:(ids:Key[])=>void;onView:ViewHandler;map:AtlasMap|null;measuring:boolean}){
+  const [municipal,setMunicipal]=useState(()=>new URLSearchParams(location.search).get('municipios')==='1');
   const [uf,setUf]=useState(()=>states.find(r=>r.uf===new URLSearchParams(location.search).get('uf'))?.uf??'DF');
   const row=states.find(r=>r.uf===uf)!;
   const [tables,setTables]=useState<Table[]>([]);
@@ -133,27 +137,32 @@ export function NationalAtlas({map}:{map:AtlasMap|null}){
   return <section id="nacional" className="scroll-mt-20 space-y-3 text-sm text-[#142D28]">
     <h2 className="font-display text-xl font-semibold">CAR nacional</h2>
     <p>{number(total)} registros em 27 UFs · {date}</p>
-    <label className="block"><input type="checkbox" checked={choropleth} disabled={!map} onChange={e=>setChoropleth(e.target.checked)}/> Mapa de registros por UF</label>
+    <label className="block"><input type="checkbox" checked={choropleth} disabled={!map} onChange={e=>{setChoropleth(e.target.checked);setMunicipal(false)}}/> Mapa de registros por UF</label>
     {choropleth&&<div className="text-xs"><div className="flex h-3">{['#e4f1db','#b4d69b','#76b578','#318563','#07564e'].map(color=><span key={color} className="flex-1" style={{background:color}}/>)}</div>Faixas em milhares, do claro ao escuro: &lt;50 · 50–149 · 150–299 · 300–599 · 600 ou mais.</div>}
     <label className={label}>Unidade federativa
-      <select disabled={busy} value={uf} className={field} onChange={e=>{
+      <select aria-label="Unidade federativa" disabled={busy} value={uf} className={field} onChange={e=>{
         const next=states.find(r=>r.uf===e.target.value)!;
         setUf(next.uf);setBox(example(next));setTheme('imoveis');setPage(undefined);setError('');
         const [w,s,x,y]=next.bounds;map?.fitBounds([w,s,x,y],{padding:18,duration:0});
       }}>{[...states].sort((a,b)=>a.uf.localeCompare(b.uf)).map(r=><option key={r.uf} value={r.uf}>{r.uf} · {r.name}</option>)}</select>
     </label>
+    <label className="block font-semibold"><input type="checkbox" checked={municipal} onChange={e=>{setMunicipal(e.target.checked);setChoropleth(false)}}/> Explorar municípios · IBGE e CAR</label>
+    {municipal&&<MunicipalAtlas onView={onView} key={uf} uf={uf} map={map} measuring={measuring} onPoint={(x,y)=>{
+      if(!busy){setBox([x-.01,y-.01,x+.01,y+.01].map(v=>v.toFixed(5)).join(','));setPage(undefined)}
+    }}/>}
     <div className="bg-[#EAF2E9] p-3 rounded">
       <strong className="block text-xl">{number(row.count)} atuais · {number(past[row.uf])} históricos</strong>
       <a className="underline" href="/indicadores#ranking-car">Comparar UFs e baixar CSV</a>
     </div>
     {availableTables.length>0&&<details className="bg-stone-50 p-3 text-xs">
       <summary className="cursor-pointer font-semibold">{availableTables.length} tabelas CSV · {uf}</summary>
-      <p className="my-2">Totais por tabela. O cruzamento dos CSVs por imóvel está disponível apenas na instalação local. As áreas dos temas podem se sobrepor. Os CSVs descrevem atributos e não delimitam polígonos.</p>
+      <p className="my-2">Totais por tabela. As contagens municipais estão disponíveis acima. O cruzamento dos CSVs por imóvel está disponível apenas na instalação local. As áreas dos temas podem se sobrepor. Os CSVs descrevem atributos e não delimitam polígonos.</p>
       {availableTables.map(t=><div key={t.kind} className="flex justify-between gap-2 border-t py-1">
         <span>{t.kind.replaceAll('_',' ')}</span><b>{number(t.properties)}</b>
       </div>)}
       {!availableTables.some(t=>t.kind==='HIDROGRAFIA')&&<p>Hidrografia indisponível nesta UF.</p>}
     </details>}
+    <EnvironmentalPanel onLegend={onLegend} map={map} page={page}/>
     <label className={label}>Tema do recorte
       <select disabled={busy} className={field} value={theme} onChange={e=>{setTheme(e.target.value as keyof typeof themes);setPage(undefined)}}>
         {Object.entries(themes).map(([key,name])=>{

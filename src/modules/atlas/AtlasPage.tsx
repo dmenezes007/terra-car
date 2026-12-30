@@ -1,3 +1,5 @@
+import {layers as environmentalLayers,type Key} from './environment';
+import type {MunicipalView} from './MunicipalAtlas';
 import {NationalAtlas} from './NationalAtlas';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {CarAtlasPanel} from './CarAtlasPanel';
@@ -64,6 +66,8 @@ export const AtlasPage: React.FC = () => {
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePoints, setMeasurePoints] = useState<Array<[number, number]>>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [legend,setLegend]=useState<Key[]>([]);
+  const [municipal,setMunicipal]=useState<MunicipalView|null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
 
@@ -108,6 +112,19 @@ export const AtlasPage: React.FC = () => {
     }
 
     mapRef.current = map;
+    // Keep the IBGE polygons usable when the external style is unavailable.
+    let initialized = false;
+    let usingLocalStyle = false;
+    const localStyle = () => {
+      if (initialized || usingLocalStyle || mapRef.current !== map) return;
+      usingLocalStyle = true;
+      map.setStyle({version:8,sources:{},layers:[
+        {id:'fundo-local',type:'background',paint:{'background-color':'#e0edf0'}}
+      ]},{diff:false});
+      setStatusMessage('Mapa-base externo indisponível. Exibindo as camadas territoriais sobre fundo simples.');
+    };
+    const timer = window.setTimeout(localStyle, 9000);
+    map.on('error', localStyle);
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
     map.addControl(
@@ -119,6 +136,8 @@ export const AtlasPage: React.FC = () => {
     );
 
     map.on('load', async () => {
+      initialized = true;
+      window.clearTimeout(timer);
       try {
         const [ufFc, rjFc, demoFc] = await Promise.all([
           terraCarApi.getFeatures('uf_limites'),
@@ -220,6 +239,8 @@ export const AtlasPage: React.FC = () => {
             setMeasurePoints((prev) => [...prev, [Number(e.lngLat.lng.toFixed(5)), Number(e.lngLat.lat.toFixed(5))]]);
             return;
           }
+          if (map.getLayer('municipios-nacionais') &&
+              map.queryRenderedFeatures(e.point, {layers:['municipios-nacionais']}).length) return;
           const hits = map.queryRenderedFeatures(e.point, {
             layers: ['car_demo_parcelas-fill', 'rj_municipios-fill', 'uf_limites-fill'].filter((id) =>
               Boolean(map.getLayer(id)),
@@ -255,6 +276,8 @@ export const AtlasPage: React.FC = () => {
     });
 
     return () => {
+      window.clearTimeout(timer);
+      map.off('error', localStyle);
       map.remove();
       mapRef.current = null;
       setMapReady(false);
@@ -304,6 +327,7 @@ export const AtlasPage: React.FC = () => {
 
   // Fly to URL ?territory= on load
   useEffect(() => {
+    if(municipal)return;
     const tid = searchParams.get('territory');
     if (!tid || !mapReady || territories.length === 0) return;
     const found = territories.find((t) => t.ibgeCode === tid || t.id === tid);
@@ -314,7 +338,7 @@ export const AtlasPage: React.FC = () => {
         duration: 900,
       });
     }
-  }, [searchParams, mapReady, territories]);
+  }, [searchParams, mapReady, territories, municipal]);
 
   const filteredTerritories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -405,6 +429,14 @@ export const AtlasPage: React.FC = () => {
   };
 
   const handleExportCurrentGeoJson = async () => {
+    if(municipal){
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([JSON.stringify({type:'FeatureCollection',features:municipal.features})],{type:'application/geo+json'}));
+      a.download='municipios-'+municipal.uf+'.geojson';
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+      return;
+    }
     try {
       const exp = await terraCarApi.downloadExport('geojson', {
         dataset: 'municipios_rj',
@@ -420,7 +452,13 @@ export const AtlasPage: React.FC = () => {
 
   const handleCopyShareLink = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      const url=new URL(window.location.href);
+      if(municipal){
+        url.search=new URLSearchParams({uf:municipal.uf,municipios:'1',indicador:municipal.metric,municipio:municipal.code}).toString();
+      }else{
+        for(const k of ['municipios','indicador','municipio'])url.searchParams.delete(k);
+      }
+      await navigator.clipboard.writeText(url.href);
       setStatusMessage('Link compartilhável da visão cartográfica copiado.');
     } catch {
       setStatusMessage('Não foi possível copiar automaticamente; copie o endereço na barra do navegador.');
@@ -437,7 +475,7 @@ export const AtlasPage: React.FC = () => {
           </div>
           <h1 className="headline-section text-[#142D28] mt-1">Atlas Territorial</h1>
           <p className="text-sm text-[#434E46] mt-1 max-w-2xl">
-            Cartografia interativa com malha oficial IBGE (Brasil e 92 municípios do território piloto Rio de Janeiro) e camadas demonstrativas do esquema CAR.
+            Explore os municípios das 27 UFs com malhas e indicadores do IBGE. Compare registros do CAR nas UFs com CSV disponível.
           </p>
         </div>
 
@@ -497,7 +535,7 @@ export const AtlasPage: React.FC = () => {
       <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Analytical Control Rail */}
         <aside className="lg:col-span-4 space-y-6 bg-[#FFFFFF] border border-[#171A17]/12 p-5">
-          <NationalAtlas map={mapReady ? mapRef.current : null} />
+          <NationalAtlas onLegend={setLegend} onView={setMunicipal} measuring={measureMode} map={mapReady ? mapRef.current : null} />
           <div>
             <label htmlFor="atlas-search" className="block text-xs font-semibold text-[#171A17]">
               Buscar território (UF, município RJ ou código IBGE)
@@ -722,6 +760,11 @@ export const AtlasPage: React.FC = () => {
 
               {/* Dynamic Legend Strip (bottom-left above scale) */}
               <div className="absolute top-3 left-3 bg-[#F6F6F0]/95 border border-[#171A17]/15 px-3 py-2 text-[11px] text-[#171A17] max-w-xs">
+                {legend.map(k=><div key={k} className="flex items-center gap-1">
+                  <span className="w-3 h-3" style={{background:environmentalLayers[k].color}}/>
+                  {environmentalLayers[k].name} · {environmentalLayers[k].agency}
+                </div>)}
+                {municipal ? <div className="font-semibold">{municipal.uf} · {municipal.title}<br/>Claro a escuro por quintil · cinza sem dado</div> : legend.length ? null : <>
                 <div className="font-semibold">Legenda · Área agrícola colhida (IBGE PAM 2023)</div>
                 <div className="mt-1.5 flex items-center gap-2">
                   <span className="inline-block w-3 h-3 bg-[#DFE9D4] border border-[#171A17]/20" />
@@ -735,7 +778,17 @@ export const AtlasPage: React.FC = () => {
                   <span className="inline-block w-3 h-3 bg-[#C5F64A] border border-[#142D28]" />
                   <span>Parcelas modelo CAR (Demonstração não oficial)</span>
                 </div>
+                </>}
               </div>
+            </div>
+          ) : municipal ? (
+            <div className="max-h-[65vh] overflow-auto bg-white">
+              <table className="w-full text-sm text-left">
+                <thead className="sticky top-0 bg-stone-100"><tr><th>IBGE</th><th>Município · {municipal.uf}</th><th>{municipal.title}</th></tr></thead>
+                <tbody>{municipal.features.map(({properties:p})=><tr key={p.code} className="border-b">
+                  <td>{p.code}</td><td className="py-2">{p.name}</td><td>{p[municipal.metric]?.toLocaleString('pt-BR')??'Sem dado'}</td>
+                </tr>)}</tbody>
+              </table>
             </div>
           ) : (
             <div className="bg-[#FFFFFF] border border-[#171A17]/12 overflow-x-auto">

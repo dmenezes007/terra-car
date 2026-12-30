@@ -6,9 +6,12 @@ bun.lock
 coverage/
 test-results/
 playwright-report/
-data/official/
+data/official/*
+!data/official/ibge_br_uf_malha.geojson
+!data/official/ibge_rj_mun_malha.geojson
 node_modules/
 dist/
 .git/
 
 geosservicos/
+*.webm

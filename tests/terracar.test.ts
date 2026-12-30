@@ -14,7 +14,8 @@ import {
   PARCEL_POLYGON_2D,
   signedParcelDistance,
 } from '../src/cinematic/engine/proceduralTextures';
-import { evaluateNarrativeTimeline } from '../src/cinematic/timeline/narrativeTimeline';
+import { elevation, river } from '../src/cinematic/engine/landscape';
+import { evaluateNarrativeTimeline, NARRATIVE_MOVEMENTS } from '../src/cinematic/timeline/narrativeTimeline';
 
 describe('Terra CAR — Geodesic, Spatial Semantics, Exports & Quarantine', () => {
   it('calculates realistic WGS84 spherical-excess area for ~1x1 degree near Equator', () => {
@@ -382,19 +383,43 @@ describe('Terra CAR — Deterministic Regulatory Knowledge Base', () => {
 });
 
 describe('Terra CAR — Reversible 3D Narrative Timeline & Polygonal Parcel', () => {
+  it('links all six chapters to visible anchors without gaps or overlaps', () => {
+    const ids = ['origem', 'territorio', 'floresta', 'agua', 'camadas', 'futuro'];
+    expect(NARRATIVE_MOVEMENTS.map(m => m.id)).toEqual(ids);
+    NARRATIVE_MOVEMENTS.forEach((m, i) => {
+      expect(m.start).toBe(i ? NARRATIVE_MOVEMENTS[i - 1].end : 0);
+      const frame = evaluateNarrativeTimeline(m.anchor, false);
+      expect(frame.movement.id).toBe(m.id);
+      expect(frame.editorialOpacity).toBe(1);
+    });
+    expect(NARRATIVE_MOVEMENTS.at(-1)?.end).toBe(1);
+  });
+
   it('produces identical deterministic state regardless of evaluation order (strict reversibility)', () => {
-    const samples = [0.02, 0.28, 0.5, 0.72, 0.94];
+    const samples = [0.02, 0.23, 0.42, 0.555, 0.72, 0.94];
     const forward = samples.map((t) => evaluateNarrativeTimeline(t, false));
     const reversed = [...samples].reverse().map((t) => evaluateNarrativeTimeline(t, false)).reverse();
 
     expect(reversed).toEqual(forward);
     expect(forward[0].movementIndex).toBe(0);
-    expect(forward[0].parcelCutawayReveal).toBe(0);
+    expect(forward[0].boundaryReveal).toBe(0);
     expect(forward[2].movementIndex).toBe(2);
-    expect(forward[2].layerExplosion).toBeGreaterThan(0.5);
+    expect(forward[2].cameraPos[1]).toBeLessThan(8);
     expect(forward[3].movementIndex).toBe(3);
-    expect(forward[3].hexGridReveal).toBeGreaterThan(0.5);
+    expect(forward[3].movement.id).toBe('agua');
+    expect(forward[4].boundaryReveal).toBeGreaterThan(0.5);
     expect(forward[4].movementIndex).toBe(4);
+    expect(forward[5].movement.id).toBe('futuro');
+  });
+
+  it('keeps the flight above the valley and the water level on both viewports', () => {
+    for (const mobile of [false, true]) {
+      for (let i = 0; i <= 500; i++) {
+        const { cameraPos: [x, y, z] } = evaluateNarrativeTimeline(i / 500, mobile);
+        expect(y - elevation(x, z)).toBeGreaterThan(2);
+        expect(elevation(river(z), z)).toBe(0);
+      }
+    }
   });
 
   it('frames mobile viewports independently from desktop to prevent headline-parcel overlap', () => {
@@ -419,6 +444,6 @@ describe('Terra CAR — Reversible 3D Narrative Timeline & Polygonal Parcel', ()
     expect(start.progress).toBe(0);
     expect(start.movementIndex).toBe(0);
     expect(end.progress).toBe(1);
-    expect(end.movementIndex).toBe(4);
+    expect(end.movementIndex).toBe(5);
   });
 });

@@ -1,0 +1,13 @@
+{
+  "ti": "https://geoserver.funai.gov.br/geoserver/Funai/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=Funai%3Atis_poligonais&maxFeatures=10000&outputFormat=SHAPE-ZIP",
+  "edition": "2025-08",
+  "date": "2026-12-30",
+  "withoutGeometry": {
+    "cnuc": 1
+  },
+  "counts": {
+    "ti": 668,
+    "integral": 1021,
+    "sustentavel": 2100
+  }
+}

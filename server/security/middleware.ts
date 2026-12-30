@@ -3,6 +3,8 @@ import type { NextFunction, Request, Response } from 'express';
 const ALLOWED_EXTERNAL_HOSTS = new Set<string>([
   'servicodados.ibge.gov.br',
   'apisidra.ibge.gov.br',
+  'geoserver.funai.gov.br',
+  'dados.mma.gov.br',
   'tiles.openfreemap.org',
   'terrabrasilis.dpi.inpe.br',
 ]);

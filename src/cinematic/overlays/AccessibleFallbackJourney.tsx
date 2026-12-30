@@ -37,7 +37,7 @@ export const AccessibleFallbackJourney: React.FC<AccessibleFallbackProps> = ({
           )}
         </div>
 
-        {/* Five Movements in Semantic Editorial Rhythm */}
+        {/* Six Movements in Semantic Editorial Rhythm */}
         <div className="divide-y divide-[#E8EAE2]/12">
           {NARRATIVE_MOVEMENTS.map((mov) => (
             <section key={mov.id} id={`movimento-${mov.id}`} className="py-14 lg:py-20">
@@ -85,7 +85,7 @@ export const AccessibleFallbackJourney: React.FC<AccessibleFallbackProps> = ({
                         <Layers className="w-4 h-4" aria-hidden="true" />
                       </Link>
                     )}
-                    {mov.id === 'inteligencia' && (
+                    {mov.id === 'floresta' && (
                       <>
                         <Link to="/indicadores" className="px-4 py-2 text-sm font-medium bg-[#E8EAE2]/10 hover:bg-[#E8EAE2]/20 transition-colors">
                           Indicadores
@@ -123,7 +123,7 @@ export const AccessibleFallbackJourney: React.FC<AccessibleFallbackProps> = ({
                   </div>
                 </div>
 
-                {/* Bespoke Architectural SVG Exploded Layer Diagram for Movement III */}
+                {/* Bespoke Architectural SVG Exploded Layer Diagram for Movement V */}
                 {mov.id === 'camadas' && (
                   <div className="lg:col-span-5 bg-[#18221E] border border-[#E8EAE2]/15 p-5">
                     <svg

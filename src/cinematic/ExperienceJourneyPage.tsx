@@ -13,11 +13,10 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { CORE_MODULES } from '../app/AppShell';
-import { terraCarApi } from '../services/terraCarApi';
 import { useAppState, type BiomePreset, type QualityProfile } from '../state/AppStateContext';
-import type { IndicatorItem } from '../types/terracar';
 import { EnvironmentalSoundController } from './engine/SoundController';
 import { TerritorialSceneEngine } from './engine/TerritorialSceneEngine';
+import { AtlasReveal } from './overlays/AtlasReveal';
 import { AccessibleFallbackJourney } from './overlays/AccessibleFallbackJourney';
 import {
   BIOME_PRESETS,
@@ -56,8 +55,6 @@ export const ExperienceJourneyPage: React.FC = () => {
   const [isMobileViewport, setIsMobileViewport] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 768,
   );
-  const [verifiedFacts, setVerifiedFacts] = useState<IndicatorItem[]>([]);
-
   const useFallback = reducedMotion || qualityProfile === 'fallback' || webglFailed;
 
   useEffect(() => {
@@ -70,24 +67,6 @@ export const ExperienceJourneyPage: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Load real verified IBGE factual anchors from Núcleo API for Movements II & IV
-  useEffect(() => {
-    let active = true;
-    terraCarApi
-      .getIndicators()
-      .then((res) => {
-        if (!active) return;
-        const officialOnly = res.indicators.filter((i) => i.classification === 'official' || i.classification === 'derived');
-        setVerifiedFacts(officialOnly.slice(0, 3));
-      })
-      .catch(() => {
-        // Non-blocking: cinematic narrative remains fully functional offline
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   // Mount / dispose WebGL engine cleanly
   useEffect(() => {
     if (useFallback || !canvasMountRef.current) return;
@@ -98,6 +77,8 @@ export const ExperienceJourneyPage: React.FC = () => {
         onContextLost: () => setWebglFailed(true),
       });
       engineRef.current = engine;
+      engine.setTargetProgress(progress);
+      engine.setIsolatedLayer(isolatedLayer);
     } catch {
       setWebglFailed(true);
       return;
@@ -159,10 +140,10 @@ export const ExperienceJourneyPage: React.FC = () => {
   const currentMovement = sceneState.movement;
 
   useEffect(() => {
-    if (currentMovement.id !== 'camadas' && isolatedLayer !== null) {
+    if (dockTab !== 'camadas' && currentMovement.id !== 'camadas' && isolatedLayer !== null) {
       setIsolatedLayer(null);
     }
-  }, [currentMovement.id, isolatedLayer]);
+  }, [currentMovement.id, isolatedLayer, dockTab]);
 
   const scrollToTimeline = (targetT: number) => {
     const track = scrollTrackRef.current;
@@ -195,26 +176,30 @@ export const ExperienceJourneyPage: React.FC = () => {
       {/* Persistent Full-Viewport 3D WebGL Canvas */}
       <div className="fixed inset-0 z-0 pointer-events-none">
         <div ref={canvasMountRef} className="w-full h-full" aria-hidden="true" />
+        {progress>.8 && <AtlasReveal progress={progress} />}
         {/* Measured cinema-grade directional vignette scrim preserving full central clarity */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-b from-[#0E211D]/72 via-transparent via-45% to-[#0E211D]/84"
+          className="absolute inset-0 bg-gradient-to-b from-[#0E211D]/65 via-transparent via-40% to-[#0E211D]/85 sm:to-[#0E211D]/45"
         />
         <div
           aria-hidden="true"
-          className="hidden md:block absolute inset-0 bg-gradient-to-r from-[#0E211D]/52 via-transparent via-50% to-[#0E211D]/40"
+          className="absolute inset-0"
+          style={{background: currentMovement.editorialAlign === 'center'
+            ? 'radial-gradient(ellipse, #061b18aa, transparent 80%)'
+            : `linear-gradient(to ${isMobileViewport ? 'top' : currentMovement.editorialAlign === 'right' ? 'left' : 'right'}, #061b18ad, transparent 68%)`}}
         />
       </div>
 
-      {/* Native Scrollable Timeline Track (520vh — reversible, non-hijacked browser scrolling) */}
-      <div ref={scrollTrackRef} className="relative z-10 h-[520vh] pointer-events-none">
+      {/* Native Scrollable Timeline Track (920vh — reversible, non-hijacked browser scrolling) */}
+      <div ref={scrollTrackRef} className="relative z-10 h-[920vh] pointer-events-none">
         {/* Sticky Editorial Composition Frame — Independent Mobile vs Desktop Framing */}
-        <div className="sticky top-0 h-dvh flex flex-col justify-between pt-20 pb-28 sm:pb-20 px-5 sm:px-8 lg:px-14 max-w-[1440px] mx-auto">
+        <div className="sticky top-0 h-dvh flex flex-col justify-between pt-20 pb-32 lg:pb-20 px-5 sm:px-8 lg:px-14 max-w-[1440px] mx-auto">
           {/* Top-row minimal movement indicator & hairline progress */}
           <div className="flex flex-wrap items-center justify-between gap-3 pointer-events-auto">
             <div className="text-xs font-mono-data text-[#E8EAE2]/90 flex items-center gap-2.5">
               <span className="text-[#C5F64A] font-semibold tracking-wider">
-                {currentMovement.roman} / V
+                {currentMovement.roman} / VI
               </span>
               <span aria-hidden="true" className="opacity-45">
                 —
@@ -257,7 +242,7 @@ export const ExperienceJourneyPage: React.FC = () => {
               opacity: sceneState.editorialOpacity,
               transform: `translate3d(0, ${sceneState.editorialShiftPx.toFixed(1)}px, 0)`,
             }}
-            className={`mt-auto mb-2 sm:my-auto max-w-xl pointer-events-auto will-change-transform ${
+            className={`mt-auto mb-2 sm:my-auto max-w-xl sm:w-[42vw] pointer-events-auto [&_button]:rounded-full [&_a]:rounded-full will-change-transform ${
               currentMovement.editorialAlign === 'right'
                 ? 'sm:ml-auto text-left'
                 : currentMovement.editorialAlign === 'center'
@@ -268,14 +253,15 @@ export const ExperienceJourneyPage: React.FC = () => {
             <h1
               className={
                 currentMovement.id === 'origem'
-                  ? 'headline-monumental text-[#F4F6F0] drop-shadow-[0_3px_24px_rgba(10,25,22,0.72)]'
-                  : 'headline-chapter text-[#F4F6F0] drop-shadow-[0_3px_24px_rgba(10,25,22,0.72)]'
+                  ? 'text-[clamp(2.35rem,5.3vw,5rem)] leading-[.98] tracking-[-.055em] font-semibold text-[#F4F6F0] drop-shadow-[0_3px_24px_rgba(10,25,22,0.72)]'
+                  : 'text-[clamp(2rem,4.3vw,4.2rem)] leading-[1] tracking-[-.05em] font-semibold text-[#F4F6F0] drop-shadow-[0_3px_24px_rgba(10,25,22,0.72)]'
               }
             >
               {currentMovement.headline}
             </h1>
 
             <p
+              hidden={currentMovement.id === 'camadas' && !!activeLayerDetail}
               className={`mt-3.5 sm:mt-5 text-sm sm:text-base lg:text-lg text-[#E8EAE2]/92 leading-relaxed drop-shadow-[0_2px_14px_rgba(10,25,22,0.88)] ${
                 currentMovement.editorialAlign === 'center' ? 'sm:mx-auto max-w-lg' : 'max-w-lg'
               }`}
@@ -283,27 +269,7 @@ export const ExperienceJourneyPage: React.FC = () => {
               {currentMovement.supporting}
             </p>
 
-            {/* Real Verified IBGE Factual Readout in Movements II & IV (explicitly separated from 3D conceptual scene) */}
-            {(currentMovement.id === 'territorio' || currentMovement.id === 'inteligencia') &&
-              verifiedFacts.length > 0 && (
-                <div className="mt-4 pt-3.5 border-t border-[#E8EAE2]/20 grid grid-cols-3 gap-4 max-w-lg">
-                  {verifiedFacts.map((fact) => (
-                    <div key={fact.id}>
-                      <div className="font-mono-data text-base sm:text-lg font-semibold text-[#C5F64A] tabular-nums">
-                        {fact.formattedValue}
-                      </div>
-                      <div className="text-[11px] text-[#E8EAE2]/80 leading-snug mt-0.5 line-clamp-2">
-                        {fact.title}
-                      </div>
-                    </div>
-                  ))}
-                  <div className="col-span-3 text-[11px] text-[#C9D7DC]/85">
-                    Dados oficiais IBGE (Piloto RJ · ref. 2023) · Relevo 3D ao fundo é visualização conceitual.
-                  </div>
-                </div>
-              )}
-
-            {/* Layer detail readout when isolated in Movement III */}
+            {/* Layer detail readout when isolated in Movement V */}
             {currentMovement.id === 'camadas' && activeLayerDetail && (
               <div className="mt-4 bg-[#0E211D]/94 border border-[#C5F64A]/45 p-4 text-left max-w-md">
                 <div className="flex items-center justify-between gap-2">
@@ -319,7 +285,7 @@ export const ExperienceJourneyPage: React.FC = () => {
                 <p className="mt-1.5 text-xs text-[#E8EAE2]/88 leading-relaxed">
                   {activeLayerDetail.description}
                 </p>
-                <p className="mt-1 text-[11px] text-[#A6BBC4]">{activeLayerDetail.legalBasis}</p>
+                <p className="mt-1 text-[11px] text-[#A6BBC4]">Simulação ilustrativa · {activeLayerDetail.legalBasis}</p>
               </div>
             )}
 
@@ -333,7 +299,7 @@ export const ExperienceJourneyPage: React.FC = () => {
                 <>
                   <button
                     type="button"
-                    onClick={() => scrollToTimeline(0.28)}
+                    onClick={() => scrollToTimeline(0.23)}
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#C5F64A] text-[#142D28] hover:bg-[#d6fa77] transition-colors cursor-pointer"
                   >
                     <span>Iniciar jornada</span>
@@ -382,33 +348,17 @@ export const ExperienceJourneyPage: React.FC = () => {
                 </>
               )}
 
-              {currentMovement.id === 'inteligencia' && (
-                <>
-                  <Link
-                    to="/indicadores"
-                    className="px-4 py-2 text-sm font-semibold bg-[#C5F64A] text-[#142D28] hover:bg-[#d6fa77] transition-colors"
-                  >
-                    Indicadores
-                  </Link>
-                  <Link
-                    to="/evolucao"
-                    className="px-4 py-2 text-sm font-medium bg-[#0E211D]/90 border border-[#E8EAE2]/35 text-[#E8EAE2] hover:bg-[#142D28] transition-colors"
-                  >
-                    Evolução
-                  </Link>
-                  <Link
-                    to="/consulta"
-                    className="px-4 py-2 text-sm font-medium bg-[#0E211D]/90 border border-[#E8EAE2]/35 text-[#E8EAE2] hover:bg-[#142D28] transition-colors"
-                  >
-                    Consulta
-                  </Link>
-                  <Link
-                    to="/dados"
-                    className="px-4 py-2 text-sm font-medium bg-[#0E211D]/90 border border-[#E8EAE2]/35 text-[#E8EAE2] hover:bg-[#142D28] transition-colors"
-                  >
-                    Dados
-                  </Link>
-                </>
+              {currentMovement.id === 'floresta' && (
+                <button type="button" onClick={() => scrollToTimeline(.555)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#C5F64A] text-[#142D28] cursor-pointer">
+                  Mergulhar no rio <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+              {currentMovement.id === 'agua' && (
+                <button type="button" onClick={() => scrollToTimeline(.72)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#C5F64A] text-[#142D28] cursor-pointer">
+                  Ver camadas ambientais <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                </button>
               )}
 
               {currentMovement.id === 'futuro' && (
@@ -434,9 +384,9 @@ export const ExperienceJourneyPage: React.FC = () => {
           </div>
 
           {/* Subtle Editorial Scroll Cue on Opening Frame (disappears immediately upon scroll) */}
-          <div className="hidden sm:flex items-center justify-between text-[11px] text-[#E8EAE2]/70">
+          <div className="hidden lg:flex items-center justify-between text-[11px] text-[#E8EAE2]/70">
             <span className="transition-opacity duration-500" style={{ opacity: showScrollCue ? 1 : 0 }}>
-              Role para percorrer os cinco movimentos · Solução tecnológica independente
+              Role para percorrer os seis movimentos · Solução tecnológica independente
             </span>
             <span aria-hidden="true" />
           </div>
@@ -444,12 +394,12 @@ export const ExperienceJourneyPage: React.FC = () => {
       </div>
 
       {/* Unified Collapsible Bottom Control Dock (Collapsed by default for clean opening frame; zero backdrop-blur over WebGL) */}
-      <div className="fixed bottom-16 lg:bottom-4 left-1/2 -translate-x-1/2 z-30 w-[min(900px,94vw)] flex flex-col items-center pointer-events-none">
+      <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-3 left-1/2 -translate-x-1/2 z-30 w-[min(900px,94vw)] flex flex-col items-center pointer-events-none">
         <button
           type="button"
           onClick={() => setDockCollapsed((v) => !v)}
           aria-expanded={!dockCollapsed}
-          className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 text-[11px] font-medium bg-[#0E211D]/95 text-[#E8EAE2]/90 border border-[#E8EAE2]/22 hover:text-[#C5F64A] transition-colors cursor-pointer"
+          className="pointer-events-auto inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-medium bg-[#0E211D]/95 text-[#E8EAE2]/90 border border-[#E8EAE2]/22 hover:text-[#C5F64A] transition-colors cursor-pointer"
         >
           {dockCollapsed ? (
             <>
@@ -465,7 +415,7 @@ export const ExperienceJourneyPage: React.FC = () => {
         </button>
 
         {!dockCollapsed && (
-          <div className="pointer-events-auto w-full bg-[#0E211D]/96 border border-t-0 border-[#E8EAE2]/22 px-3 sm:px-4 py-2.5 text-xs text-[#E8EAE2]">
+          <div className="pointer-events-auto max-h-[45dvh] overflow-y-auto w-full bg-[#0E211D]/96 border border-t-0 border-[#E8EAE2]/22 px-3 sm:px-4 py-2.5 text-xs text-[#E8EAE2]">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E8EAE2]/12">
               <div className="flex flex-wrap items-center gap-1">
                 {(
@@ -537,7 +487,7 @@ export const ExperienceJourneyPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setIsolatedLayer(null);
-                      if (currentMovement.id !== 'camadas') scrollToTimeline(0.5);
+                      if (currentMovement.id !== 'camadas') scrollToTimeline(0.72);
                     }}
                     className={`px-2.5 py-1 text-xs font-medium cursor-pointer ${
                       isolatedLayer === null ? 'bg-[#C5F64A] text-[#142D28]' : 'bg-[#18221E] text-[#E8EAE2]/80'
@@ -551,7 +501,7 @@ export const ExperienceJourneyPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setIsolatedLayer(layer.id);
-                        if (currentMovement.id !== 'camadas') scrollToTimeline(0.5);
+                        if (currentMovement.id !== 'camadas') scrollToTimeline(0.72);
                       }}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium cursor-pointer whitespace-nowrap ${
                         isolatedLayer === layer.id
@@ -633,7 +583,7 @@ export const ExperienceJourneyPage: React.FC = () => {
               <p className="text-xs font-mono-data text-[#004D32]">
                 A Terra em Todas as Suas Dimensões · Solução Tecnológica Independente
               </p>
-              <h2 className="headline-chapter mt-3 text-[#142D28]">
+              <h2 className="text-[clamp(2rem,4.3vw,4.2rem)] leading-[1] tracking-[-.05em] font-semibold mt-3 text-[#142D28]">
                 Conhecer a terra. Transformar o futuro.
               </h2>
             </div>
