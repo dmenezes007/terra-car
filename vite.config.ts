@@ -8,6 +8,28 @@ import { defineConfig } from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [
+      {
+        name: 'ibge-indicadores',
+        resolveId(id) {
+          if (id === 'virtual:municipios') return '\0' + id;
+        },
+        load(id) {
+          if (id !== '\0virtual:municipios') return;
+          // Only send the statistical columns to the dashboard, without map geometry.
+          const dir = path.resolve(import.meta.dirname, 'public/municipios');
+          const rows = fs.readdirSync(dir).filter(f => /^[A-Z]{2}\.json$/.test(f)).flatMap(file => {
+            const source = path.join(dir, file);
+            this.addWatchFile(source);
+            const {features} = JSON.parse(fs.readFileSync(source, 'utf8'));
+            return features.map(({properties: p}: {properties: Record<string, unknown>}) => ({
+              uf: file.slice(0, 2), code: p.code, name: p.name, area: p.area ?? null,
+              pop: p.pop ?? null, farms: p.farms ?? null, car: p.AREA_IMOVEL ?? null,
+              pam: Array.from({length: 9}, (_, i) => p['pam' + (2015 + i)]),
+            }));
+          });
+          return 'export default ' + JSON.stringify(rows);
+        },
+      },
       react(),
       tailwindcss(),
       VitePWA({

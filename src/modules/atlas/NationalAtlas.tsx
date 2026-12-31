@@ -36,20 +36,20 @@ function example(row:Row){
   return [x-.01,y-.01,x+.01,y+.01].map(v=>v.toFixed(5)).join(',');
 }
 
-export function NationalRanking(){
+export function NationalRanking({scopeRegion='', uf=''}:{scopeRegion?:string;uf?:string}={}){
   const [region,setRegion]=useState('');
   const [historical,setHistorical]=useState(false);
-  const rows=states.filter(r=>!region||r.region===region).map(r=>({...r,count:historical?past[r.uf]:r.count})).sort((a,b)=>b.count-a.count);
+  const rows=states.filter(r=>(!uf||r.uf===uf)&&(!(scopeRegion||region)||r.region===(scopeRegion||region))).map(r=>({...r,count:historical?past[r.uf]:r.count})).sort((a,b)=>b.count-a.count);
   return <section aria-label="Comparativo estadual do CAR" className="bg-white border border-stone-200 p-5 space-y-4">
     <h2 className="font-display text-2xl font-semibold">Imóveis declarados no CAR</h2>
     <label className="block"><input type="checkbox" checked={historical} onChange={e=>setHistorical(e.target.checked)}/> Mostrar registros históricos</label>
     {historical&&<p>Uma declaração pode ter várias versões. Não some as versões históricas à base atual.</p>}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <strong className="text-3xl text-[#004D32]">{number(rows.reduce((v,r)=>v+r.count,0))} registros</strong>
-      <select className="border p-2" aria-label="Região do CAR" value={region} onChange={e=>setRegion(e.target.value)}>
+      {!scopeRegion&&<select className="border p-2" aria-label="Região do CAR" value={region} onChange={e=>setRegion(e.target.value)}>
         <option value="">Brasil · 27 UFs</option>
         {[...new Set(states.map(r=>r.region))].sort().map(r=><option key={r}>{r}</option>)}
-      </select>
+      </select>}
       <button className={button} onClick={()=>save(historical?'historico-car-ufs.csv':'car-ufs.csv','\uFEFFUF;Estado;Região;Registros;Coleta\r\n'+rows.map(r=>[r.uf,r.name,r.region,r.count,historical?history.date:inventory.date].join(';')).join('\r\n'))}>Baixar CSV</button>
     </div>
     <p className="text-sm">Contagens do SICAR em {date}. Cada barra é proporcional à UF com mais registros no filtro. Selecione uma UF para explorar um recorte no Atlas.</p>

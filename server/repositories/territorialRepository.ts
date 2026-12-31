@@ -627,35 +627,6 @@ class TerritorialRepository {
         classification: 'official',
         provenance: pamOfficialProv,
       },
-      {
-        id: 'rj-demo-parcelas',
-        title: 'Parcelas modelo de demonstração do esquema CAR (RJ)',
-        category: 'cadastral',
-        value: this.demoCarParcels.length,
-        unit: 'parcelas demo',
-        formattedValue: `${this.demoCarParcels.length} (demo)`,
-        territoryId: '33',
-        territoryName: 'Rio de Janeiro',
-        referenceDate: '2026',
-        universe: 'Conjunto didático-demonstrativo sobre esquema SICAR',
-        denominator: 'Amostra sintética educacional (não oficial)',
-        methodology: 'Polígonos geodésicos de demonstração ancorados em centróides municipais reais do RJ para validar filtros temáticos e cálculo de área WGS 84.',
-        limitations: [
-          'DADOS DE DEMONSTRAÇÃO: não correspondem a imóveis reais registrados no SICAR.',
-          'Para dados cadastrais reais, importe GeoJSON oficial baixado em consultapublica.car.gov.br ou habilite credenciais Conecta gov.br.',
-        ],
-        classification: 'demonstration',
-        provenance: makeProvenance(
-          'Terra CAR — Conjunto de Demonstração Esquemática',
-          'Parcelas Modelo (Esquema SICAR: Perímetro, APP, RL, Vegetação, Consolidada)',
-          '1.0-demo',
-          '2026',
-          'demonstration',
-          'Cálculo geodésico real sobre polígonos sintéticos criados exclusivamente para demonstrar consultas e camadas.',
-          ['Não constitui dado oficial do SICAR nem comprova situação ambiental real.'],
-          'https://consultapublica.car.gov.br/',
-        ),
-      },
     ];
 
     // 7. Compute baseline full dataset sizes for honest transfer reduction metrics

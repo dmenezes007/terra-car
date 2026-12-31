@@ -1,414 +1,143 @@
-import {NationalRanking} from '../atlas/NationalAtlas';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import * as d3 from 'd3';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import * as echarts from 'echarts';
-import { ClassificationText, ProvenanceDisclosure } from '../../components/ProvenanceDisclosure';
-import { terraCarApi } from '../../services/terraCarApi';
-import type { IndicatorItem, TerritoryRecord } from '../../types/terracar';
+import cities from 'virtual:municipios';
+import {regions, summarize, ufs, years} from './territorio';
+import {NationalRanking} from '../atlas/NationalAtlas';
 
-export const IndicadoresPage: React.FC = () => {
-  const [indicators, setIndicators] = useState<IndicatorItem[]>([]);
-  const [rjMuns, setRjMuns] = useState<TerritoryRecord[]>([]);
-  const [ufs, setUfs] = useState<TerritoryRecord[]>([]);
-  const [selectedMeso, setSelectedMeso] = useState<string>('Todas');
-  const [selectedRegion, setSelectedRegion] = useState<string>('Todas');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+const field = 'mt-1 block w-full rounded border border-stone-300 bg-white p-3 text-base';
+const box = 'bg-white border border-stone-200 p-5 space-y-4';
+const title = 'font-display text-2xl font-semibold';
+const fmt = (n:number|null) => n===null ? 'Indisponível' : n.toLocaleString('pt-BR');
+const normalize = (s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const sorted = [...cities].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+const labels = ['População residente','Área territorial (km²)','Estabelecimentos agropecuários','Área colhida (ha)'];
 
-  const barChartRef = useRef<HTMLDivElement | null>(null);
-  const scatterChartRef = useRef<HTMLDivElement | null>(null);
-  const d3TreemapRef = useRef<SVGSVGElement | null>(null);
+function Chart({option,label}:{option:echarts.EChartsOption;label:string}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const chart = echarts.init(ref.current!);
+    chart.setOption(option);
+    const observer = new ResizeObserver(()=>chart.resize());
+    observer.observe(ref.current!);
+    return ()=>{observer.disconnect();chart.dispose()};
+  },[option]);
+  return <div ref={ref} className="h-72 w-full" role="img" aria-label={label}/>;
+}
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      terraCarApi.getIndicators(),
-      terraCarApi.getTerritories('municipio'),
-      terraCarApi.getTerritories('uf'),
-    ])
-      .then(([indRes, munRes, ufRes]) => {
-        if (!active) return;
-        setIndicators(indRes.indicators);
-        setRjMuns(munRes.territories);
-        setUfs(ufRes.territories);
-        setLoading(false);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : 'Erro ao carregar indicadores.');
-          setLoading(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const mesoregions = useMemo(() => {
-    const set = new Set(rjMuns.map((m) => m.mesoregion || 'Outras'));
-    return ['Todas', ...Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'))];
-  }, [rjMuns]);
-
-  const regions = useMemo(() => {
-    const set = new Set(ufs.map((u) => u.region));
-    return ['Todas', ...Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'))];
-  }, [ufs]);
-
-  const filteredMuns = useMemo(() => {
-    if (selectedMeso === 'Todas') return rjMuns;
-    return rjMuns.filter((m) => m.mesoregion === selectedMeso);
-  }, [rjMuns, selectedMeso]);
-
-  const filteredUfs = useMemo(() => {
-    if (selectedRegion === 'Todas') return ufs;
-    return ufs.filter((u) => u.region === selectedRegion);
-  }, [ufs, selectedRegion]);
-
-  // ECharts 1: Top Municipalities of Rio de Janeiro by Official Harvested Area (IBGE PAM 2023)
-  useEffect(() => {
-    if (!barChartRef.current || filteredMuns.length === 0) return;
-    const chart = echarts.init(barChartRef.current);
-    const top12 = [...filteredMuns]
-      .filter((m) => (m.harvestedAreaHa2023 ?? 0) > 0)
-      .sort((a, b) => (b.harvestedAreaHa2023 ?? 0) - (a.harvestedAreaHa2023 ?? 0))
-      .slice(0, 12)
-      .reverse();
-
-    chart.setOption({
-      animationDuration: 450,
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'shadow' },
-        formatter: (params: unknown) => {
-          const item = (params as Array<{ name: string; value: number }>)[0];
-          return `<strong>${item.name}</strong><br/>Área colhida PAM 2023: ${item.value.toLocaleString('pt-BR')} ha`;
-        },
-      },
-      grid: { left: 150, right: 32, top: 16, bottom: 28 },
-      xAxis: {
-        type: 'value',
-        axisLabel: { color: '#5C6860', fontSize: 11 },
-        splitLine: { lineStyle: { color: 'rgba(23,26,23,0.08)' } },
-      },
-      yAxis: {
-        type: 'category',
-        data: top12.map((m) => m.name),
-        axisLabel: { color: '#171A17', fontSize: 11 },
-      },
-      series: [
-        {
-          name: 'Área colhida (ha)',
-          type: 'bar',
-          data: top12.map((m) => m.harvestedAreaHa2023 ?? 0),
-          itemStyle: { color: '#004D32' },
-          emphasis: { itemStyle: { color: '#00A83B' } },
-        },
-      ],
-    });
-
-    const onResize = () => chart.resize();
-    window.addEventListener('resize', onResize);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      chart.dispose();
-    };
-  }, [filteredMuns]);
-
-  // ECharts 2: Scatter Plot — Official Territorial Area vs Harvested Area across UFs
-  useEffect(() => {
-    if (!scatterChartRef.current || filteredUfs.length === 0) return;
-    const chart = echarts.init(scatterChartRef.current);
-
-    chart.setOption({
-      animationDuration: 450,
-      tooltip: {
-        trigger: 'item',
-        formatter: (p: unknown) => {
-          const d = (p as { data: [number, number, string, string] }).data;
-          return `<strong>${d[2]} (${d[3]})</strong><br/>Área territorial: ${(d[0] / 1_000_000).toFixed(2)} mi ha<br/>Área colhida 2023: ${(d[1] / 1_000_000).toFixed(2)} mi ha`;
-        },
-      },
-      grid: { left: 68, right: 24, top: 20, bottom: 44 },
-      xAxis: {
-        name: 'Área territorial oficial (ha)',
-        nameLocation: 'middle',
-        nameGap: 28,
-        type: 'value',
-        axisLabel: {
-          color: '#5C6860',
-          fontSize: 10,
-          formatter: (v: number) => `${(v / 1_000_000).toFixed(0)}M`,
-        },
-        splitLine: { lineStyle: { color: 'rgba(23,26,23,0.08)' } },
-      },
-      yAxis: {
-        name: 'Área colhida 2023 (ha)',
-        type: 'value',
-        axisLabel: {
-          color: '#5C6860',
-          fontSize: 10,
-          formatter: (v: number) => `${(v / 1_000_000).toFixed(0)}M`,
-        },
-        splitLine: { lineStyle: { color: 'rgba(23,26,23,0.08)' } },
-      },
-      series: [
-        {
-          type: 'scatter',
-          symbolSize: (val: number[]) => Math.max(10, Math.min(34, Math.sqrt(val[1] / 60000) * 3.5)),
-          data: filteredUfs.map((u) => [u.areaHa, u.harvestedAreaHa2023 ?? 0, u.name, u.uf || '']),
-          itemStyle: {
-            color: (params: unknown) => {
-              const d = (params as { data: [number, number, string, string] }).data;
-              return d[3] === 'RJ' ? '#C5F64A' : '#299FC8';
-            },
-            borderColor: '#142D28',
-            borderWidth: 1.2,
-          },
-          label: {
-            show: true,
-            position: 'top',
-            formatter: (p: unknown) => (p as { data: [number, number, string, string] }).data[3],
-            color: '#171A17',
-            fontSize: 10,
-          },
-        },
-      ],
-    });
-
-    const onResize = () => chart.resize();
-    window.addEventListener('resize', onResize);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      chart.dispose();
-    };
-  }, [filteredUfs]);
-
-  // D3.js Bespoke Editorial Proportional Treemap by Rio de Janeiro Mesoregion (Official IBGE Area)
-  useEffect(() => {
-    if (!d3TreemapRef.current || rjMuns.length === 0) return;
-
-    const grouped = d3.rollups(
-      rjMuns,
-      (vals) => ({
-        areaHa: d3.sum(vals, (v) => v.areaHa),
-        count: vals.length,
-        harvested: d3.sum(vals, (v) => v.harvestedAreaHa2023 ?? 0),
-      }),
-      (d) => d.mesoregion || 'Outras',
-    );
-
-    interface MesoNode {
-      name: string;
-      areaHa?: number;
-      count?: number;
-      harvested?: number;
-      children?: MesoNode[];
-    }
-
-    const root = d3
-      .hierarchy<MesoNode>({
-        name: 'RJ',
-        children: grouped.map(([name, stats]) => ({ name, ...stats })),
-      })
-      .sum((d) => d.areaHa ?? 0)
-      .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
-
-    const width = 640;
-    const height = 270;
-    const treemapRoot = d3.treemap<MesoNode>().size([width, height]).padding(3)(root);
-
-    const svg = d3.select(d3TreemapRef.current);
-    svg.selectAll('*').remove();
-
-    const palette = ['#142D28', '#004D32', '#344F3C', '#56744F', '#299FC8', '#789263'];
-
-    const leaves = treemapRoot.leaves();
-    const cell = svg
-      .selectAll('g')
-      .data(leaves)
-      .join('g')
-      .attr('transform', (d) => `translate(${d.x0},${d.y0})`)
-      .style('cursor', 'pointer')
-      .on('click', (_event, d) => {
-        setSelectedMeso((prev) => (prev === d.data.name ? 'Todas' : d.data.name));
-      });
-
-    cell
-      .append('rect')
-      .attr('width', (d) => Math.max(0, d.x1 - d.x0))
-      .attr('height', (d) => Math.max(0, d.y1 - d.y0))
-      .attr('fill', (d, i) => (selectedMeso === d.data.name ? '#C5F64A' : palette[i % palette.length]))
-      .attr('stroke', '#F6F6F0')
-      .attr('stroke-width', 1.5);
-
-    cell
-      .append('text')
-      .attr('x', 10)
-      .attr('y', 22)
-      .attr('fill', (d) => (selectedMeso === d.data.name ? '#142D28' : '#E8EAE2'))
-      .attr('font-size', 12)
-      .attr('font-weight', 600)
-      .text((d) => (d.x1 - d.x0 > 95 ? d.data.name : d.data.name.slice(0, 12)));
-
-    cell
-      .append('text')
-      .attr('x', 10)
-      .attr('y', 40)
-      .attr('fill', (d) => (selectedMeso === d.data.name ? '#142D28' : '#DFE9D4'))
-      .attr('font-size', 11)
-      .attr('font-family', 'JetBrains Mono, monospace')
-      .text((d) =>
-        d.x1 - d.x0 > 95 && d.y1 - d.y0 > 50
-          ? `${((d.data.areaHa ?? 0) / 1000).toFixed(0)}k ha · ${d.data.count ?? 0} mun.`
-          : '',
-      );
-  }, [rjMuns, selectedMeso]);
-
-  if (loading) {
-    return (
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-12 text-sm text-[#5C6860]">
-        Carregando indicadores verificados do Núcleo Terra CAR...
-      </div>
-    );
+export function IndicadoresPage(){
+  const [region,setRegion] = useState('');
+  const [uf,setUf] = useState('');
+  const [code,setCode] = useState('');
+  const [query,setQuery] = useState('');
+  const [metric,setMetric] = useState(3);
+  const [year,setYear] = useState(2023);
+  const scope = useMemo(()=>summarize(sorted,region,uf),[region,uf]);
+  const data = useMemo(()=>code?summarize(sorted,region,uf,code):scope,[scope,region,uf,code]);
+  const matches = scope.rows.filter(c=>normalize(c.name+' '+c.uf+' '+c.code).includes(normalize(query.trim())));
+  function selectState(value:string){
+    if(value) setRegion(ufs.find(s=>s.sigla===value)!.regiao.nome);
+    setUf(value); setCode(''); setQuery('');
   }
-
-  if (error) {
-    return (
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-12 text-sm text-[#991B1B]">
-        Erro ao carregar indicadores: {error}
-      </div>
-    );
+  function choose(value:string){
+    const city = sorted.find(c=>c.code===value);
+    if(city) selectState(city.uf);
+    setCode(value); setQuery('');
   }
-
-  return (
-    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
-      {/* Editorial Header */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pb-6 border-b border-[#171A17]/12 items-end">
-        <div className="lg:col-span-8">
-          <div className="text-xs font-mono-data text-[#004D32]">
-            Módulo 02 · Inteligência Analítica e Infografia Interativa
-          </div>
-          <h1 className="headline-chapter text-[#142D28] mt-1">Indicadores Territoriais</h1>
-          <p className="mt-2 text-sm sm:text-base text-[#434E46] max-w-2xl leading-relaxed">
-            Visualizações estatísticas reproduzíveis sobre a malha oficial deduplicada do IBGE (2024) e a Pesquisa Agrícola Municipal (2023), com filtragem cruzada por mesorregião e região.
-          </p>
-        </div>
-        <div className="lg:col-span-4 bg-[#DFE9D4]/55 border border-[#004D32]/20 p-4 text-xs text-[#142D28]">
-          <div className="font-semibold">Nota metodológica obrigatória</div>
-          <p className="mt-1 leading-relaxed text-[#434E46]">
-            Áreas territoriais oficiais do IBGE são <strong>geograficamente deduplicadas</strong>. Elas nunca devem ser confundidas com a soma bruta de áreas autodeclaradas no CAR (que podem apresentar sobreposições).
-          </p>
-        </div>
+  const cards = [
+    [labels[0],data.pop,2022], [labels[1],data.area,2022],
+    ['Densidade (hab./km²)',data.density,2022],
+    [labels[2],data.establishments,2017], [labels[3],data.pam[year-2015],year],
+    ['Unidades municipais no recorte',data.rows.length,'Malha atual'],
+  ] as const;
+  const ranking = data.rows.map(c=>({city:c,value:[c.pop,c.area,c.farms,c.pam[year-2015]][metric]}))
+    .filter(r=>r.value!==null).sort((a,b)=>b.value!-a.value!);
+  const max = ranking[0]?.value||1;
+  const points = data.rows.filter(c=>c.area!==null&&c.pam[year-2015]!==null);
+  const groups = new Map<string,number>();
+  for(const c of data.rows){
+    const key = uf ? c.name : c.uf;
+    if(c.area!==null) groups.set(key,(groups.get(key)||0)+c.area);
+  }
+  return <div className="mx-auto max-w-[1440px] px-4 py-8 space-y-6 text-[#142D28]">
+    <h1 className="headline-chapter">Indicadores Territoriais</h1>
+    <section className={box}>
+      <div className="flex flex-wrap justify-between gap-3">
+        <h2 className={title} aria-live="polite">{data.name}</h2>
+        <button className="underline" onClick={()=>{setRegion('');selectState('')}}>Voltar ao Brasil</button>
       </div>
-
-      <div id="ranking-car" className="scroll-mt-20"><NationalRanking /></div>
-      <section aria-label="Indicadores-chave verificados">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-[#171A17]/12 border border-[#171A17]/12">
-          {indicators.map((ind) => (
-            <article key={ind.id} className="bg-[#FFFFFF] p-6 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-2 text-xs text-[#5C6860]">
-                  <ClassificationText classification={ind.classification} />
-                  <span className="font-mono-data">Ref. {ind.referenceDate}</span>
-                </div>
-                <div className="mt-4 font-display text-4xl sm:text-5xl font-semibold text-[#142D28] tabular-nums tracking-tight">
-                  {ind.formattedValue}
-                </div>
-                <h2 className="mt-2 text-sm font-semibold text-[#171A17]">{ind.title}</h2>
-                <p className="mt-1.5 text-xs text-[#5C6860] leading-relaxed">
-                  Universo: {ind.universe}. Denominador: {ind.denominator}.
-                </p>
-              </div>
-              <ProvenanceDisclosure provenance={ind.provenance} compact />
-            </article>
-          ))}
-        </div>
+      <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+        <label>Região<select className={field} value={region} onChange={e=>{setRegion(e.target.value);selectState('')}}>
+          <option value="">Brasil</option>{regions.map(r=><option key={r}>{r}</option>)}
+        </select></label>
+        <label>UF<select className={field} value={uf} onChange={e=>selectState(e.target.value)}>
+          <option value="">Todas as UFs</option>{ufs.filter(s=>!region||s.regiao.nome===region).map(s=>
+            <option key={s.sigla} value={s.sigla}>{s.nome}</option>)}
+        </select></label>
+        <label>Buscar no recorte<input type="search" placeholder="Nome ou código IBGE" className={field} value={query}
+          onChange={e=>{setCode('');setQuery(e.target.value)}} onKeyDown={e=>{if(e.key==='Enter'&&matches.length===1)choose(matches[0].code)}}/></label>
+        <label>Município<select className={field} value={code} onChange={e=>choose(e.target.value)}>
+          <option value="">{query?matches.length+' encontrados':'Todos os municípios'}</option>
+          {matches.map(c=><option key={c.code} value={c.code}>{c.name} · {c.uf}</option>)}
+        </select></label>
+      </div>
+      <div className="flex items-center gap-3 flex-wrap">
+        <label>Ano da área colhida <select className="border p-2" value={year} onChange={e=>setYear(+e.target.value)}>
+          {years.map(y=><option key={y}>{y}</option>)}</select></label>
+        <span className="text-sm">IBGE · {code||fmt(data.rows.length)+' unidades municipais'}</span>
+      </div>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-px bg-stone-200">
+        {cards.map(([label,value,date])=><article className="bg-[#f6f6f0] p-5" key={label}>
+          <h3>{label} · {date}</h3><strong className="block mt-2 text-2xl tabular-nums">{fmt(value)}</strong>
+        </article>)}
+      </div>
+      <p className="text-sm">Fontes do IBGE · {[[4714,'Censo 2022'],[6753,'Censo Agropecuário 2017'],[5457,'PAM']].map(([id,name])=>
+        <a key={id} className="underline mr-3" href={'https://sidra.ibge.gov.br/tabela/'+id}>{name}</a>)}</p>
+      <p className="text-sm">Brasil e regiões somam as UFs. A área soma as unidades com referência em 2022 e a densidade divide a população pela área. A malha atual inclui o DF e Fernando de Noronha. Municípios criados depois da pesquisa podem ficar sem valor. A área colhida pode incluir mais de uma safra na mesma terra.</p>
+    </section>
+    <div className="grid lg:grid-cols-2 gap-5">
+      <section className={box+' min-w-0'}>
+        <h2 className={title}>Área colhida · {data.name}</h2>
+        {data.pam.some(v=>v!==null)?<Chart label="Área colhida em hectares de 2015 a 2023" option={{
+          tooltip:{trigger:'axis'},grid:{containLabel:true,left:8,right:15,bottom:10,top:35},
+          xAxis:{type:'category',data:years.map(String)},yAxis:{type:'value',name:'ha'},
+          series:[{type:'bar',data:data.pam.map((value,i)=>({value,itemStyle:{color:years[i]===year?'#007c54':'#aac4ae'}}))}]
+        }}/>:<p>Série indisponível neste município.</p>}
+        <details><summary>Consultar série em hectares</summary>{years.map((y,i)=><p key={y}>{y} · {fmt(data.pam[i])}</p>)}</details>
       </section>
-
-      {/* D3.js Interactive Proportional Infographic (Cross-Filter Driver) */}
-      <section className="bg-[#FFFFFF] border border-[#171A17]/12 p-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[#171A17]/10">
-          <div>
-            <h2 className="font-display text-2xl font-semibold text-[#142D28]">
-              Proporção territorial por Mesorregião — Rio de Janeiro (D3.js)
-            </h2>
-            <p className="text-xs text-[#5C6860] mt-1">
-              Clique em qualquer bloco do diagrama proporcional para filtrar o gráfico municipal ao lado. Mesorregião ativa:{' '}
-              <strong className="text-[#004D32]">{selectedMeso}</strong>
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {mesoregions.map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setSelectedMeso(m)}
-                className={`px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
-                  selectedMeso === m
-                    ? 'bg-[#142D28] text-[#C5F64A]'
-                    : 'bg-[#F6F6F0] text-[#434E46] hover:bg-[#DFE9D4]'
-                }`}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-6">
-            <svg
-              ref={d3TreemapRef}
-              viewBox="0 0 640 270"
-              role="img"
-              aria-label="Diagrama proporcional D3 da área territorial oficial por mesorregião do Rio de Janeiro"
-              className="w-full h-auto"
-            />
-          </div>
-          <div className="lg:col-span-6">
-            <div className="text-xs font-semibold text-[#171A17] mb-2">
-              Maiores áreas agrícolas colhidas (PAM 2023) — {selectedMeso}
-            </div>
-            <div ref={barChartRef} className="w-full h-[270px]" aria-label="Gráfico de barras ECharts de área colhida por município do Rio de Janeiro" />
-          </div>
-        </div>
-
-        {indicators[4] && <ProvenanceDisclosure provenance={indicators[4].provenance} />}
+      <section className={box+' min-w-0'}>
+        <h2 className={title}>Comparação municipal</h2>
+        <select className={field} aria-label="Indicador da comparação" value={metric} onChange={e=>setMetric(+e.target.value)}>
+          {labels.map((l,i)=><option value={i} key={l}>{l} · {[2022,2022,2017,year][i]}</option>)}
+        </select>
+        <p>Com valor disponível em {ranking.length} de {data.rows.length} unidades</p>
+        {ranking.slice(0,10).map(({city,value})=><button className="block w-full text-left text-sm" key={city.code} onClick={()=>choose(city.code)}>
+          <span className="float-right">{fmt(value)}</span>{city.name} · {city.uf}
+          <span className="block h-1 bg-[#007c54]" style={{width:100*value!/max+'%'}}/>
+        </button>)}
       </section>
-
-      {/* National UF Comparative Scatter Plot (Apache ECharts) */}
-      <section className="bg-[#FFFFFF] border border-[#171A17]/12 p-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[#171A17]/10">
-          <div>
-            <h2 className="font-display text-2xl font-semibold text-[#142D28]">
-              Comparação Nacional: Área Territorial vs. Uso Agrícola Colhido (27 UFs)
-            </h2>
-            <p className="text-xs text-[#5C6860] mt-1">
-              O Estado do Rio de Janeiro (destacado em verde-lima) contrasta com estados de fronteira agrícola extensiva.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {regions.map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setSelectedRegion(r)}
-                className={`px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
-                  selectedRegion === r
-                    ? 'bg-[#142D28] text-[#C5F64A]'
-                    : 'bg-[#F6F6F0] text-[#434E46] hover:bg-[#DFE9D4]'
-                }`}
-              >
-                {r}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div ref={scatterChartRef} className="mt-4 w-full h-[340px]" aria-label="Gráfico de dispersão ECharts comparando área territorial e área colhida nas 27 Unidades Federativas" />
-        {indicators[0] && <ProvenanceDisclosure provenance={indicators[0].provenance} />}
-      </section>
+      {!code&&groups.size>0&&<section className={box+' min-w-0'}>
+        <h2 className={title}>Distribuição territorial · km²</h2>
+        <Chart label="Área por unidade territorial" option={{tooltip:{},series:[{type:'treemap',roam:false,nodeClick:false,
+          breadcrumb:{show:false},color:['#004d32','#56744f','#299fc8','#344f3c'],
+          data:Array.from(groups,([name,value])=>({name,value:+value.toFixed(3)}))}]}}/>
+      </section>}
+      {!code&&points.length>0&&<section className={box+' min-w-0'}>
+        <h2 className={title}>Área territorial e colheita · {year}</h2>
+        <p className="text-sm">Cada ponto representa um município com os dois valores disponíveis.</p>
+        <Chart label="Área territorial em km² e área colhida em ha" option={{
+          tooltip:{renderMode:'richText',formatter:'{b} · {c}'},
+          grid:{containLabel:true,left:5,right:30,bottom:42},
+          xAxis:{type:'value',name:'Território (km²)',nameLocation:'middle',nameGap:30},
+          yAxis:{type:'value',name:'Colheita (ha)'},
+          series:[{type:'scatter',symbolSize:7,color:'#007c54',data:points.map(c=>({name:c.name+' · '+c.uf,value:[c.area!,c.pam[year-2015]!]}))}]
+        }}/>
+      </section>}
     </div>
-  );
-};
-
+    <div id="ranking-car" className="scroll-mt-20">
+      {code?<section className={box}><h2 className={title}>Imóveis declarados no CAR · {data.name}</h2>
+        <p>{data.rows[0].car===null?'Contagem municipal indisponível neste recorte.':fmt(data.rows[0].car)+' registros no CSV do SICAR. Data de corte desconhecida.'}</p>
+        <a className="underline" href={'/atlas?uf='+uf}>Consultar camadas no Atlas</a></section>
+        :<NationalRanking key={region+uf} scopeRegion={region} uf={uf}/>}
+    </div>
+  </div>;
+}
