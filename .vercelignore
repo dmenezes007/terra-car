@@ -7,6 +7,10 @@ coverage/
 test-results/
 playwright-report/
 data/official/*
+!data/official/ibge_ufs.json
+!data/official/ibge_uf_pop_2022.json
+!data/official/ibge_uf_censo_agro_2017.json
+!data/official/ibge_uf_pam_area_2015_2023.json
 !data/official/ibge_br_uf_malha.geojson
 !data/official/ibge_rj_mun_malha.geojson
 node_modules/
