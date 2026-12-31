@@ -52,14 +52,18 @@ void main(){
   float wave=n(vec2(p.x*1.8,p.y*12.+clockTime*1.6));
   vec3 blue=mix(vec3(.07,.31,.31),vec3(.47,.72,.76),.25+wave*.36+.25*sin(z*.13));
   c=mix(c,blue+smoothstep(.88,1.,wave)*.32,water);
-  vec2 parcel=abs(q-vec2(-7.,-25.))-vec2(41.,28.);
-  float bound=max(parcel.x,parcel.y);
+  // Survey-style edges, with a clipped corner on the west side.
+  vec2 lot=q-vec2(-7.,-25.);
+  vec2 parcel=abs(lot)-vec2(39.,26.);
+  float bound=max(max(parcel.x,parcel.y),(-lot.x-lot.y-49.)*.707);
+  float stroke=max(.18,fwidth(bound)*.85);
   c=mix(c,vec3(.95,.78,.39),float(layer==1.)*show(1.)*.48);
   c=mix(c,vec3(.15,.85,1.),show(2.)*water*.85);
   c=mix(c,vec3(.37,.9,.26),show(3.)*woods*(1.-water)*.65);
   c=mix(c,vec3(.1,.98,.76),show(4.)*float(d<10.)*(1.-water)*.7);
   c=mix(c,vec3(.9,.69,.17),show(5.)*float(bound<0. && q.x< -27. && q.y< -12.)*.68);
-  c=mix(c,vec3(1.,1.,.79),show(6.)*(1.-smoothstep(.22,.48,abs(bound))));
+  c*=1.-.24*show(6.)*smoothstep(0.,1.2,bound);
+  c=mix(c,vec3(1.,1.,.79),show(6.)*(1.-smoothstep(stroke,stroke*2.,abs(bound))));
   float fog=length(cameraPosition-world)*haze;
   gl_FragColor=vec4(mix(c,vec3(.8,.88,.9),1.-exp(-fog*fog)),1.);
 }`;

@@ -16,7 +16,6 @@ import { CORE_MODULES } from '../app/AppShell';
 import { useAppState, type BiomePreset, type QualityProfile } from '../state/AppStateContext';
 import { EnvironmentalSoundController } from './engine/SoundController';
 import { TerritorialSceneEngine } from './engine/TerritorialSceneEngine';
-import { AtlasReveal } from './overlays/AtlasReveal';
 import { AccessibleFallbackJourney } from './overlays/AccessibleFallbackJourney';
 import {
   BIOME_PRESETS,
@@ -176,7 +175,6 @@ export const ExperienceJourneyPage: React.FC = () => {
       {/* Persistent Full-Viewport 3D WebGL Canvas */}
       <div className="fixed inset-0 z-0 pointer-events-none">
         <div ref={canvasMountRef} className="w-full h-full" aria-hidden="true" />
-        {progress>.8 && <AtlasReveal progress={progress} />}
         {/* Measured cinema-grade directional vignette scrim preserving full central clarity */}
         <div
           aria-hidden="true"
@@ -191,15 +189,15 @@ export const ExperienceJourneyPage: React.FC = () => {
         />
       </div>
 
-      {/* Native Scrollable Timeline Track (920vh — reversible, non-hijacked browser scrolling) */}
-      <div ref={scrollTrackRef} className="relative z-10 h-[920vh] pointer-events-none">
+      {/* Native Scrollable Timeline Track (720vh — reversible, non-hijacked browser scrolling) */}
+      <div ref={scrollTrackRef} className="relative z-10 h-[720vh] pointer-events-none">
         {/* Sticky Editorial Composition Frame — Independent Mobile vs Desktop Framing */}
         <div className="sticky top-0 h-dvh flex flex-col justify-between pt-20 pb-32 lg:pb-20 px-5 sm:px-8 lg:px-14 max-w-[1440px] mx-auto">
           {/* Top-row minimal movement indicator & hairline progress */}
           <div className="flex flex-wrap items-center justify-between gap-3 pointer-events-auto">
             <div className="text-xs font-mono-data text-[#E8EAE2]/90 flex items-center gap-2.5">
               <span className="text-[#C5F64A] font-semibold tracking-wider">
-                {currentMovement.roman} / VI
+                {currentMovement.roman} / V
               </span>
               <span aria-hidden="true" className="opacity-45">
                 —
@@ -269,7 +267,7 @@ export const ExperienceJourneyPage: React.FC = () => {
               {currentMovement.supporting}
             </p>
 
-            {/* Layer detail readout when isolated in Movement V */}
+            {/* Layer detail readout when isolated in Movement IV */}
             {currentMovement.id === 'camadas' && activeLayerDetail && (
               <div className="mt-4 bg-[#0E211D]/94 border border-[#C5F64A]/45 p-4 text-left max-w-md">
                 <div className="flex items-center justify-between gap-2">
@@ -299,7 +297,7 @@ export const ExperienceJourneyPage: React.FC = () => {
                 <>
                   <button
                     type="button"
-                    onClick={() => scrollToTimeline(0.23)}
+                    onClick={() => scrollToTimeline(0.28)}
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#C5F64A] text-[#142D28] hover:bg-[#d6fa77] transition-colors cursor-pointer"
                   >
                     <span>Iniciar jornada</span>
@@ -317,7 +315,7 @@ export const ExperienceJourneyPage: React.FC = () => {
 
               {currentMovement.id === 'territorio' && (
                 <Link
-                  to="/atlas?territory=33"
+                  to="/atlas"
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#C5F64A] text-[#142D28] hover:bg-[#d6fa77] transition-colors"
                 >
                   <span>Explorar no Atlas</span>
@@ -349,12 +347,6 @@ export const ExperienceJourneyPage: React.FC = () => {
               )}
 
               {currentMovement.id === 'floresta' && (
-                <button type="button" onClick={() => scrollToTimeline(.555)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#C5F64A] text-[#142D28] cursor-pointer">
-                  Mergulhar no rio <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                </button>
-              )}
-              {currentMovement.id === 'agua' && (
                 <button type="button" onClick={() => scrollToTimeline(.72)}
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#C5F64A] text-[#142D28] cursor-pointer">
                   Ver camadas ambientais <ArrowDown className="w-4 h-4" aria-hidden="true" />
@@ -386,7 +378,7 @@ export const ExperienceJourneyPage: React.FC = () => {
           {/* Subtle Editorial Scroll Cue on Opening Frame (disappears immediately upon scroll) */}
           <div className="hidden lg:flex items-center justify-between text-[11px] text-[#E8EAE2]/70">
             <span className="transition-opacity duration-500" style={{ opacity: showScrollCue ? 1 : 0 }}>
-              Role para percorrer os seis movimentos · Solução tecnológica independente
+              Role para percorrer os cinco movimentos · Solução tecnológica independente
             </span>
             <span aria-hidden="true" />
           </div>

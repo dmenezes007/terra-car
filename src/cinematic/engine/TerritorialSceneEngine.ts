@@ -1,5 +1,3 @@
-import { Wildlife } from './fauna';
-import { WaterPass } from './WaterPass';
 import * as T from 'three';
 import type { BiomePreset, QualityProfile } from '../../state/AppStateContext';
 import { BIOME_PRESETS, evaluateNarrativeTimeline, PARCEL_LAYERS, type ParcelLayerInfo } from '../timeline/narrativeTimeline';
@@ -12,8 +10,6 @@ export class TerritorialSceneEngine {
   private fog = new T.FogExp2(0xcce0e6);
   private noise = new Uint8Array(256*256);
   private grain = new T.DataTexture(this.noise,256,256,T.RedFormat);
-  private wildlife=new Wildlife();
-  private water=new WaterPass(this.grain);
   private uniforms = {
     grain: { value: this.grain }, clockTime: { value: 0 }, reveal: { value: 0 },
     layer: { value: 0 }, mist: { value: 1 }, haze: { value: 0 },
@@ -172,20 +168,17 @@ export class TerritorialSceneEngine {
     this.uniforms.reveal.value=s.boundaryReveal;
     this.clouds.visible=s.mistOpacity>0;
     this.clouds.position.copy(this.camera.position);
-    this.trees.material.opacity=1-.88*s.boundaryReveal;
+    this.trees.material.opacity=1-.65*s.boundaryReveal;
     this.leaves.material.opacity=1-T.MathUtils.smoothstep(s.cameraPos[1],12,28);
     this.leaves.visible=this.leaves.material.opacity>0;
     this.leaves.position.x=.045*Math.sin(ms*.0018);
-    if (this.progress >= .845) return;
-    this.water.draw(this.renderer,this.scene,this.camera,this.progress,ms*.001);
-    this.wildlife.draw(this.renderer,this.progress,ms*.001,this.camera.aspect);
+    this.renderer.render(this.scene,this.camera);
   };
   dispose(){
     cancelAnimationFrame(this.frame);
     window.removeEventListener('resize',this.resize);
     this.renderer.domElement.removeEventListener('webglcontextlost',this.hooks.onContextLost);
-    this.water.target.dispose();
-    for(const scene of [this.scene,this.wildlife.scene,this.water.scene]) scene.traverse(m=>{
+    this.scene.traverse(m=>{
       if(m instanceof T.Mesh){
         m.geometry.dispose();
         m.material.dispose();

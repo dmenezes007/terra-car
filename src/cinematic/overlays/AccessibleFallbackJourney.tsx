@@ -37,7 +37,7 @@ export const AccessibleFallbackJourney: React.FC<AccessibleFallbackProps> = ({
           )}
         </div>
 
-        {/* Six Movements in Semantic Editorial Rhythm */}
+        {/* Five Movements in Semantic Editorial Rhythm */}
         <div className="divide-y divide-[#E8EAE2]/12">
           {NARRATIVE_MOVEMENTS.map((mov) => (
             <section key={mov.id} id={`movimento-${mov.id}`} className="py-14 lg:py-20">
@@ -69,7 +69,7 @@ export const AccessibleFallbackJourney: React.FC<AccessibleFallbackProps> = ({
                     )}
                     {mov.id === 'territorio' && (
                       <Link
-                        to="/atlas?territory=33"
+                        to="/atlas"
                         className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold border border-[#C5F64A] text-[#C5F64A] hover:bg-[#C5F64A] hover:text-[#142D28] transition-colors"
                       >
                         Explorar no Atlas
@@ -123,7 +123,7 @@ export const AccessibleFallbackJourney: React.FC<AccessibleFallbackProps> = ({
                   </div>
                 </div>
 
-                {/* Bespoke Architectural SVG Exploded Layer Diagram for Movement V */}
+                {/* Bespoke Architectural SVG Exploded Layer Diagram for Movement IV */}
                 {mov.id === 'camadas' && (
                   <div className="lg:col-span-5 bg-[#18221E] border border-[#E8EAE2]/15 p-5">
                     <svg
